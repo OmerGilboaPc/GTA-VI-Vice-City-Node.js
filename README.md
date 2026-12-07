@@ -4,9 +4,10 @@ An original open-world crime sandbox that runs in the browser, built with **thre
 Neon nights, pastel Art Deco, turquoise water, palm-lined boulevards: the fictional coastal
 state of **Solara** and its capital **Port Solara**.
 
-Everything you see and hear is generated in code when the game loads: the city, buildings,
-interiors behind the windows, vehicles, people, music and sound effects. There are no
-downloaded assets.
+Almost everything you see and hear is generated in code when the game loads: the terrain,
+roads, Art Deco and beach buildings, interiors behind the windows, vehicles, people, music
+and sound effects. The downtown and city-core skyline uses a set of modelled buildings
+(about 2.7 MB, CC-BY-4.0, see [CREDITS.md](CREDITS.md)).
 
 ## Play
 
@@ -79,7 +80,11 @@ A gamepad (standard layout) is supported.
 - Deterministic, seeded world generation (about 1.5 s) covering terrain, coastline, the road graph, lots, buildings and points of interest.
 - Streaming in 400 m chunks with distance LOD. Instanced vegetation, props, vehicles and people.
 - Building facades use a shader with procedural windows, *interior mapping* (fake rooms behind the glass), lit windows at night and neon trims.
+- About 460 lots use modelled buildings. `tools/optimize-models.mjs` bakes, re-scales, simplifies and meshopt-compresses the sources in `Models/` into `public/models/`. At runtime all their textures share two texture arrays, so each chunk's model buildings render in one draw call, with pastel tints and lit windows at night.
+- Lighting: Khronos Neutral tone mapping, a world-space occlusion map baked from building footprints, and sun shadows that follow the camera.
 - Post-processing: bloom, color grading, vignette, SMAA or FXAA. Dynamic resolution keeps the frame rate up.
+
+To re-run the model pipeline after changing `Models/` or the prototype table: `node tools/optimize-models.mjs`.
 - WebAudio synthesis for engines, sirens, guns, ambience and the music.
 
 ## Deploy (GitHub Pages)
