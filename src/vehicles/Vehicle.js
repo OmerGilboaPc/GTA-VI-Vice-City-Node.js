@@ -58,7 +58,7 @@ export class Vehicle {
 
   applyDamage(amount, game) {
     if (this.destroyed) return;
-    this.health -= amount;
+    this.health -= amount; this.dmgAccum = (this.dmgAccum || 0) + amount;
     this.damage = clamp(1 - this.health / 1000, 0, 1);
     if (this.health < 250 && !this.onFire) this.onFire = 0.01;
     if (this.health <= 0) this.explode(game);

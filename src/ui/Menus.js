@@ -33,7 +33,7 @@ export class Menus {
     this.phone = el('div', 'phone', root);
   }
 
-  get blocking() { return this.open || this.dialog.classList.contains('on') || this.phone.classList.contains('on'); }
+  get blocking() { return this.open || this.dialog.classList.contains('on') || this.phone.classList.contains('on') || !!this.game.minigames?.active; }
 
   toggle(tab = 'Map') {
     if (this.open) return this.close();

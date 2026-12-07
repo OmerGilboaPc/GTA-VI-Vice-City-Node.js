@@ -26,6 +26,13 @@ import { Weather } from './gameplay/Weather.js';
 import { Audio } from './audio/Audio.js';
 import { HUD } from './ui/HUD.js';
 import { Menus } from './ui/Menus.js';
+import { Phone } from './ui/Phone.js';
+import { Markers } from './render/Markers.js';
+import { Activities } from './gameplay/Activities.js';
+import { Jobs } from './gameplay/Jobs.js';
+import { Races } from './gameplay/Races.js';
+import { MiniGames } from './gameplay/MiniGames.js';
+import { Missions } from './gameplay/Missions.js';
 
 export const START = { x: 2003, z: -60, heading: Math.PI };
 
@@ -84,6 +91,14 @@ export class Game {
     this.hud = new HUD(this);
     this.menus = new Menus(this);
     this.ui = this.menus;
+    this.cheats = {};
+    this.markers = new Markers(this.scene);
+    this.phone = new Phone(this);
+    this.minigames = new MiniGames(this);
+    this.jobs = new Jobs(this);
+    this.races = new Races(this);
+    this.missions = new Missions(this);
+    this.activities = new Activities(this);
     this.fps = 30; this.frameMs = 0;
     this.events.on('playerDied', () => this.onWasted());
     document.addEventListener('pointerlockchange', () => {
@@ -148,6 +163,16 @@ export class Game {
     this.events.emit('respawn', { kind });
   }
 
+  photoMode(on) {
+    this.photo = on;
+    document.getElementById('ui').classList.toggle('photo', on);
+    if (on) {
+      this.freeCam = new FreeCam(this.camera, this.input);
+      this.controller = this.freeCam; this.input.lock();
+      this.hud.showHelp('Photo mode · WASD / mouse to fly · Q/E up/down · Shift fast · <kbd>Esc</kbd> exit', 5);
+    } else this.controller = this.player;
+  }
+
   onWasted() {
     this.hud.showBig('WASTED', 'Hospital bills: $300', 'wasted');
     this.audio.sfx('wasted');
@@ -203,7 +228,10 @@ export class Game {
     this.fps = 1000 / Math.max(1, this.frameMs);
     this._last = now;
     this.input.pollGamepad();
-    this.menus.update();
+    if (this.photo && (this.input.hit('Escape') || this.input.hit('KeyT') || this.input.hit('F9'))) { this.photoMode(false); this.input.pressed.clear(); }
+    if (!this.minigames.active) this.menus.update();
+    this.minigames.update(dt);
+    this.phone.update();
     if (this.started && this.input.click(0) && !this.menus.blocking && !this.input.mouse.locked) this.input.lock();
     if (!this.paused) {
       this.time += dt;
@@ -218,6 +246,11 @@ export class Game {
       this.combat.update(dt);
       this.combat.updateProjectiles(dt);
       this.wanted.update(dt);
+      this.activities.update(dt);
+      this.races.idle(dt);
+      this.missions.update(dt);
+      this.jobs.update(dt);
+      this.races.update(dt);
       this.weather.update(dt);
       this.effects.update(dt);
       this.updateVehicleFx(dt);
@@ -229,7 +262,8 @@ export class Game {
     }
     this.hud.update(dt);
     this.audio.update(dt);
-    const humans = this.peds.list.concat(this.wanted.officers);
+    this.markers.update(dt, this.time, this.camera.position);
+    const humans = this.peds.list.concat(this.wanted.officers, this.missions.hostiles);
     if (!this.player.hidden) humans.push(this.player);
     this.humans.update(humans, this.camera.position);
     const focus = this.controller === this.freeCam ? this.camera.position : this.cameraRig.focus;

@@ -152,7 +152,7 @@ export class Traffic {
         nav.lanePos(r, ai.dir, Math.max(0, r.len - trimEnd - 2), ai.lane, _q);
         const st = signalState(endNode, nav.axisOf(_q.tx, _q.tz), g.time);
         const stopDist = toEnd - 3;
-        if (st === 2 || (st === 1 && stopDist > ai.speed * 0.8)) target = Math.min(target, Math.max(0, stopDist * 0.7));
+        if (!ai.suspect && (st === 2 || (st === 1 && stopDist > ai.speed * 0.8))) target = Math.min(target, Math.max(0, stopDist * 0.7));
       }
       // slow for turns
       if (toEnd < 25 && endNode.edges.length > 2) target = Math.min(target, Math.max(7, toEnd * 0.5 + 6));

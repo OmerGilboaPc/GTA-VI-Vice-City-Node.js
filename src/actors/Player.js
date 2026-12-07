@@ -179,6 +179,7 @@ export class Player {
     }
     this.vehicle = v; v.driver = this; v.driverIsPlayer = true; v.engineOn = true; v.tag = v.tag === 'police' ? 'police' : 'player';
     v.persistent = true;
+    if (g.cameraRig) g.cameraRig.yaw = v.heading + Math.PI;
     if (v.stolenCheck !== false && (v.tag === 'police' || v.wasOccupied)) g.events.emit('crime', { type: v.tag === 'police' ? 'stealCop' : 'steal', pos: v.pos.clone() });
     g.events.emit('enterVehicle', { vehicle: v });
   }

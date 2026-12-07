@@ -129,7 +129,7 @@ export class Peds {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       const dc = Math.hypot(p.pos.x - center.x, p.pos.z - center.z);
-      if (dc > 260 || (p.dead && p.deadT > 40)) { this.list.splice(i, 1); continue; }
+      if ((dc > 260 && !p.keep) || (p.dead && p.deadT > 40) || p.gone) { this.list.splice(i, 1); continue; }
       if (p.dead) { p.deadT += dt; p.anim = 'dead'; this.fall(p, dt); continue; }
       if (dc > 160) continue; // freeze far peds (cheap)
       this.think(p, dt);

@@ -120,7 +120,7 @@ export class Combat {
     g.world.collision.raycast(o.x, o.y, o.z, dir.x, dir.y, dir.z, range, _r);
     if (_r.t < best) { best = _r.t; hit = { kind: 'world' }; }
     // humans (capsule approximated by spheres)
-    const targets = g.peds.nearby(o, range).concat(g.wanted?.officers || []);
+    const targets = g.peds.nearby(o, range).concat(g.wanted?.officers || [], g.missions?.hostiles || []);
     if (shooter !== g.player && !g.player.dead) targets.push(g.player);
     for (const h of targets) {
       if (h === shooter || h.dead) continue;
@@ -153,9 +153,10 @@ export class Combat {
       g.effects.blood(end);
       if (h === g.player) g.player.damage(dmg * 0.55, shooter);
       else if (h.cop) g.wanted.hurtOfficer(h, dmg, shooter);
+      else if (h.hostile) { if (shooter === g.player || shooter?.cop) g.missions.hurtHostile(h, dmg); }
       else g.peds.hurt(h, dmg, dir.clone().multiplyScalar(2), shooter);
       if (shooter === g.player) { g.hud.crosshair.classList.add('hit'); setTimeout(() => g.hud.crosshair.classList.remove('hit'), 120); }
-      if (shooter === g.player && h.dead && !h.cop) { g.state.data.stats.kills++; g.events.emit('crime', { type: 'murder', pos: h.pos.clone() }); }
+      if (shooter === g.player && h.dead && !h.cop && !h.hostile) { g.state.data.stats.kills++; g.events.emit('crime', { type: 'murder', pos: h.pos.clone() }); }
     }
     return hit;
   }
@@ -169,7 +170,7 @@ export class Combat {
     this.cool = 1 / w.rate; p.actionT = 1;
     g.audio?.sfx('swing');
     const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
-    const targets = g.peds.nearby(p.pos, 3).concat(g.wanted?.officers || []);
+    const targets = g.peds.nearby(p.pos, 3).concat(g.wanted?.officers || [], g.missions?.hostiles || []);
     for (const h of targets) {
       if (h.dead) continue;
       const dx = h.pos.x - p.pos.x, dz = h.pos.z - p.pos.z, d = Math.hypot(dx, dz);
@@ -177,6 +178,7 @@ export class Combat {
       const imp = new THREE.Vector3(fx * 4, 0, fz * 4);
       g.audio?.sfx('punch', h.pos);
       if (h.cop) g.wanted.hurtOfficer(h, w.damage, p);
+      else if (h.hostile) g.missions.hurtHostile(h, w.damage);
       else g.peds.hurt(h, w.damage, imp, p);
       g.events.emit('crime', { type: h.cop ? 'assaultCop' : 'assault', pos: h.pos.clone() });
       g.events.emit('playerAttack', { pos: p.pos.clone() });
