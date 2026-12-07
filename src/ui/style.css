@@ -1,0 +1,27 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0716; color: #fff; font-family: 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif; user-select: none; }
+#app, #app canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#ui { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+#loading { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; transition: opacity 0.8s; }
+#loading.done { opacity: 0; pointer-events: none; }
+.ld-bg { position: absolute; inset: 0; background:
+  radial-gradient(ellipse at 50% 120%, #ff7a59 0%, rgba(255,90,140,0.85) 22%, rgba(120,50,170,0.8) 48%, #170c33 78%),
+  linear-gradient(#170c33, #2a1150); }
+.ld-bg::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 38%;
+  background: repeating-linear-gradient(to bottom, rgba(10,5,25,0) 0 10px, rgba(10,5,25,0.55) 10px 14px);
+  mask-image: linear-gradient(transparent, #000 60%); }
+.ld-inner { position: relative; text-align: center; width: min(560px, 90vw); }
+.logo { margin: 0; line-height: 0.82; font-weight: 900; font-style: italic; letter-spacing: -0.02em; }
+.logo span { display: block; font-size: clamp(56px, 11vw, 128px);
+  background: linear-gradient(180deg, #fff6d0 0%, #ffd06a 35%, #ff5fa0 70%, #b14cff 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 18px rgba(255, 80, 170, 0.55)) drop-shadow(0 4px 0 rgba(40,10,60,0.6)); }
+.logo span:last-child { font-size: clamp(42px, 8vw, 96px); background: linear-gradient(180deg, #d8fbff, #5fe8ff 45%, #2a8cff); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 0 16px rgba(60, 220, 255, 0.6)) drop-shadow(0 4px 0 rgba(10,20,60,0.6)); }
+.ld-sub { margin-top: 14px; letter-spacing: 0.4em; text-transform: uppercase; font-size: 12px; opacity: 0.85; }
+.ld-bar { margin: 34px auto 10px; height: 4px; width: 70%; background: rgba(255,255,255,0.15); border-radius: 2px; overflow: hidden; }
+#ld-fill { height: 100%; width: 0; background: linear-gradient(90deg, #ff5fa0, #ffd06a, #5fe8ff); transition: width 0.25s; }
+#ld-label { font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; opacity: 0.8; }
+#ld-start { margin-top: 26px; font: 700 16px/1 inherit; letter-spacing: 0.3em; padding: 16px 34px; color: #fff; cursor: pointer;
+  background: rgba(255, 95, 160, 0.2); border: 2px solid #ff5fa0; border-radius: 4px; box-shadow: 0 0 22px rgba(255, 95, 160, 0.5); animation: pulse 1.6s infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 36px rgba(255, 95, 160, 0.9); } }
+.ld-tip { margin-top: 28px; font-size: 13px; opacity: 0.75; min-height: 2.6em; }

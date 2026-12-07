@@ -1,0 +1,267 @@
+// Road ribbons with procedural markings, intersections, sidewalks, bridge decks, barriers and pillars.
+import * as THREE from 'three';
+import { G } from '../render/globals.js';
+import { GLSL_NOISE } from '../render/shaderLib.js';
+
+export const RK = { road: 0, junction: 1, sidewalk: 2, concrete: 3, curb: 4 };
+
+export function createRoadMaterial() {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uWet = G.uWet; shader.uniforms.uTime = G.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 ruv; attribute vec4 rinfo; attribute float rk; varying vec2 vRuv; varying vec4 vRinfo; varying float vRk; varying vec3 vWPos;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvRuv = ruv; vRinfo = rinfo; vRk = rk; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec2 vRuv; varying vec4 vRinfo; varying float vRk; varying vec3 vWPos; uniform float uWet; uniform float uTime;\n${GLSL_NOISE}`)
+      .replace('#include <map_fragment>', `
+        float kind = floor(vRk + 0.5);
+        vec2 p = vWPos.xz;
+        float camD = length(vWPos - cameraPosition);
+        float fine = 1.0 - smoothstep(60.0, 350.0, camD);
+        float n1 = fbm2(p * 0.15), n2 = vnoise(p * 2.5), n3 = vnoise(p * 12.0);
+        vec3 col; float rough = 0.9; float paint = 0.0;
+        float puddle = smoothstep(0.55, 0.7, fbm2(p * 0.07)) * uWet;
+        if (kind < 1.5) {
+          vec3 asphalt = mix(vec3(0.075, 0.075, 0.08), vec3(0.13, 0.13, 0.135), n1);
+          asphalt *= 0.88 + (n2 * 0.15 + n3 * 0.12) * fine;
+          float patchy = smoothstep(0.62, 0.66, vnoise(p * 0.11 + 7.0));
+          asphalt = mix(asphalt, asphalt * 0.7, patchy * 0.6);
+          float crack = smoothstep(0.03, 0.0, abs(vnoise(p * 0.7) - 0.5)) * fine * 0.5;
+          asphalt *= 1.0 - crack;
+          col = asphalt;
+          if (kind < 0.5) {
+            float a = vRuv.x, s = vRuv.y, lanes = floor(vRinfo.x), L = vRinfo.y, sig = vRinfo.z, trim = vRinfo.w;
+            float mid = step(trim, s) * step(s, L - trim);
+            float aa = abs(a);
+            // center double yellow
+            float yellow = (step(0.08, aa) * step(aa, 0.22)) * mid;
+            // edge lines
+            float roadHalf = fract(vRinfo.x) * 100.0;
+            float edge = smoothstep(roadHalf - 0.55, roadHalf - 0.45, aa) * (1.0 - smoothstep(roadHalf - 0.3, roadHalf - 0.2, aa)) * mid;
+            // lane dashes
+            float dash = 0.0;
+            for (int k = 1; k < 3; k++) {
+              if (float(k) >= lanes) break;
+              float off = 0.3 + float(k) * ((roadHalf - 0.6) / lanes);
+              dash += (1.0 - smoothstep(0.06, 0.12, abs(aa - off))) * step(fract(s / 9.0), 0.45) * mid;
+            }
+            // crosswalks + stop lines at signalized ends
+            float sigA = mod(sig, 2.0), sigB = step(1.5, sig);
+            float cwA = sigA * step(trim, s) * step(s, trim + 3.6);
+            float cwB = sigB * step(L - trim - 3.6, s) * step(s, L - trim);
+            float zebra = (cwA + cwB) * step(0.5, fract(a / 1.1)) * step(aa, roadHalf - 0.3);
+            float stopA = sigA * step(trim + 4.2, s) * step(s, trim + 4.7) * step(0.0, -a);
+            float stopB = sigB * step(L - trim - 4.7, s) * step(s, L - trim - 4.2) * step(0.0, a);
+            float white = clamp(edge + dash + zebra + stopA + stopB, 0.0, 1.0);
+            float wear = 0.75 + 0.25 * n2;
+            col = mix(col, vec3(0.85, 0.62, 0.12) * wear, yellow * wear);
+            col = mix(col, vec3(0.82) * wear, white * wear);
+            paint = max(yellow, white);
+          } else {
+            col *= 0.95;
+          }
+          rough = mix(0.88, 0.5, paint);
+          col = mix(col, col * 0.55, uWet * (1.0 - paint * 0.5));
+          rough = mix(rough, 0.18, uWet);
+          rough = mix(rough, 0.03, puddle);
+        } else if (kind < 2.5 || kind > 3.5) {
+          vec2 tl = vec2(vRuv.x, vRuv.y) / vec2(1.5, 1.5);
+          vec2 tf = abs(fract(tl) - 0.5);
+          float joint = smoothstep(0.46, 0.5, max(tf.x, tf.y)) * fine;
+          col = mix(vec3(0.47, 0.46, 0.44), vec3(0.57, 0.56, 0.53), n1) * (1.0 - joint * 0.3) * (0.92 + n2 * 0.1);
+          if (kind > 3.5) col = vec3(0.64, 0.63, 0.6) * (0.9 + n2 * 0.1);
+          col = mix(col, col * 0.62, uWet);
+          rough = mix(0.85, 0.3, uWet);
+        } else {
+          col = mix(vec3(0.45, 0.44, 0.42), vec3(0.55, 0.54, 0.52), n1) * (0.9 + n2 * 0.12);
+          float stain = smoothstep(0.4, 0.9, vnoise(vec2(p.x + p.y, vWPos.y * 0.4) * 0.6));
+          col *= 1.0 - stain * 0.2;
+          rough = 0.85;
+        }
+        diffuseColor.rgb = col;
+        float rRough = rough;
+      `)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = rRough;');
+  };
+  m.customProgramCacheKey = () => 'road-v1';
+  return m;
+}
+
+class RoadBuilder {
+  constructor() { this.pos = []; this.nor = []; this.ruv = []; this.rinfo = []; this.rk = []; this.idx = []; }
+  v(x, y, z, nx, ny, nz, u, s, info, kind) {
+    this.pos.push(x, y, z); this.nor.push(nx, ny, nz); this.ruv.push(u, s); this.rinfo.push(...info); this.rk.push(kind);
+    return this.pos.length / 3 - 1;
+  }
+  tri(a, b, c, nx, ny, nz) {
+    const P = this.pos;
+    const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2];
+    const vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2];
+    const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+    if (cx * nx + cy * ny + cz * nz >= 0) this.idx.push(a, b, c); else this.idx.push(a, c, b);
+  }
+  quad(a, b, c, d, n, info, kind, uvs) {
+    const i0 = this.v(...a, ...n, uvs[0], uvs[1], info, kind), i1 = this.v(...b, ...n, uvs[2], uvs[3], info, kind);
+    const i2 = this.v(...c, ...n, uvs[4], uvs[5], info, kind), i3 = this.v(...d, ...n, uvs[6], uvs[7], info, kind);
+    this.tri(i0, i1, i2, ...n); this.tri(i0, i2, i3, ...n);
+  }
+  box(cx, y0, cz, w, h, d, kind, rot = 0) {
+    const c = Math.cos(rot), s = Math.sin(rot);
+    const P = (x, z) => [cx + x * c - z * s, cz + x * s + z * c];
+    const hw = w / 2, hd = d / 2, y1 = y0 + h, info = [0, 0, 0, 0];
+    const corners = [P(-hw, -hd), P(hw, -hd), P(hw, hd), P(-hw, hd)];
+    for (let i = 0; i < 4; i++) {
+      const A = corners[i], B = corners[(i + 1) % 4];
+      const nx = (B[1] - A[1]), nz = -(B[0] - A[0]); const L = Math.hypot(nx, nz);
+      const mx = (A[0] + B[0]) / 2 - cx, mz = (A[1] + B[1]) / 2 - cz;
+      const sg = mx * nx + mz * nz >= 0 ? 1 : -1;
+      const n = [sg * nx / L, 0, sg * nz / L];
+      const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+      this.quad([A[0], y0, A[1]], [B[0], y0, B[1]], [B[0], y1, B[1]], [A[0], y1, A[1]], n, info, kind, [0, y0, len, y0, len, y1, 0, y1]);
+    }
+    this.quad([corners[0][0], y1, corners[0][1]], [corners[1][0], y1, corners[1][1]], [corners[2][0], y1, corners[2][1]], [corners[3][0], y1, corners[3][1]], [0, 1, 0], info, kind, [0, 0, w, 0, w, d, 0, d]);
+  }
+  build() {
+    if (!this.idx.length) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
+    g.setAttribute('ruv', new THREE.Float32BufferAttribute(this.ruv, 2));
+    g.setAttribute('rinfo', new THREE.Float32BufferAttribute(this.rinfo, 4));
+    g.setAttribute('rk', new THREE.Float32BufferAttribute(this.rk, 1));
+    g.setIndex(this.idx);
+    g.computeBoundingSphere(); g.computeBoundingBox();
+    return g;
+  }
+}
+
+function nodeHalf(world, nodeId) {
+  const n = world.R.nodes[nodeId];
+  let w = 0; for (const e of n.edges) w = Math.max(w, world.R.roads[e].width);
+  return w / 2;
+}
+
+// Build road geometry for one chunk: roads whose middle point lies in the chunk, nodes in the chunk.
+export function buildRoadGeometry(world, ci, cj) {
+  const rb = new RoadBuilder();
+  const { x0, z0, x1, z1 } = world.chunkBounds(ci, cj);
+  const inChunk = (x, z) => x >= x0 && x < x1 && z >= z0 && z < z1;
+  const roads = world.chunkRoads[world.chunkKey((x0 + x1) / 2, (z0 + z1) / 2)] || [];
+  for (const r of roads) {
+    const n = r.pts.length / 3, m = n >> 1;
+    if (!inChunk(r.pts[m * 3], r.pts[m * 3 + 2])) continue;
+    buildRoad(rb, world, r);
+  }
+  for (const node of world.R.nodes) {
+    if (!node.edges.length || !inChunk(node.x, node.z)) continue;
+    buildJunction(rb, world, node);
+  }
+  return rb.build();
+}
+
+function buildRoad(rb, world, r) {
+  const n = r.pts.length / 3, P = r.pts, hw = r.width / 2;
+  const trimA = nodeHalf(world, r.a), trimB = nodeHalf(world, r.b);
+  const sig = (world.R.nodes[r.a].signal ? 1 : 0) + (world.R.nodes[r.b].signal ? 2 : 0);
+  const info = [r.lanes, r.length, sig, Math.max(trimA, trimB)];
+  // per-point frame
+  const L = [], S = [];
+  let acc = 0;
+  for (let i = 0; i < n; i++) {
+    if (i > 0) acc += Math.hypot(P[i * 3] - P[i * 3 - 3], P[i * 3 + 2] - P[i * 3 - 1]);
+    S.push(acc);
+    const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+    let dx = P[b * 3] - P[a * 3], dz = P[b * 3 + 2] - P[a * 3 + 2];
+    const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+    L.push([-dz, dx]);
+  }
+  const info2 = [r.lanes + hw / 100, acc, sig, 0];
+  info2[3] = info[3];
+  const lift = 0.0;
+  for (let i = 0; i + 1 < n; i++) {
+    const A = [P[i * 3], P[i * 3 + 1] + lift, P[i * 3 + 2]], B = [P[i * 3 + 3], P[i * 3 + 4] + lift, P[i * 3 + 5]];
+    const la = L[i], lb = L[i + 1];
+    const nrm = [0, 1, 0];
+    rb.quad(
+      [A[0] - la[0] * hw, A[1], A[2] - la[1] * hw], [A[0] + la[0] * hw, A[1], A[2] + la[1] * hw],
+      [B[0] + lb[0] * hw, B[1], B[2] + lb[1] * hw], [B[0] - lb[0] * hw, B[1], B[2] - lb[1] * hw],
+      nrm, info2, RK.road, [-hw, S[i], hw, S[i], hw, S[i + 1], -hw, S[i + 1]]);
+    const deck = r.deck[i] || r.deck[i + 1];
+    if (deck) {
+      // deck box sides, underside and jersey barriers
+      const th = 1.3;
+      for (const sgn of [-1, 1]) {
+        const ax = A[0] + la[0] * hw * sgn, az = A[2] + la[1] * hw * sgn, bx = B[0] + lb[0] * hw * sgn, bz = B[2] + lb[1] * hw * sgn;
+        const nn = [la[0] * sgn, 0, la[1] * sgn];
+        const ow = 0.55;
+        const oax = ax + la[0] * ow * sgn, oaz = az + la[1] * ow * sgn, obx = bx + lb[0] * ow * sgn, obz = bz + lb[1] * ow * sgn;
+        rb.quad([oax, A[1] - th, oaz], [obx, B[1] - th, obz], [obx, B[1] + 0.95, obz], [oax, A[1] + 0.95, oaz], nn, info, RK.concrete, [S[i], -th, S[i + 1], -th, S[i + 1], 1, S[i], 1]);
+        // barrier inner face & top
+        rb.quad([ax, A[1], az], [bx, B[1], bz], [bx, B[1] + 0.95, bz], [ax, A[1] + 0.95, az], [-nn[0], 0, -nn[2]], info, RK.concrete, [S[i], 0, S[i + 1], 0, S[i + 1], 1, S[i], 1]);
+        rb.quad([ax, A[1] + 0.95, az], [bx, B[1] + 0.95, bz], [obx, B[1] + 0.95, obz], [oax, A[1] + 0.95, oaz], [0, 1, 0], info, RK.curb, [S[i], 0, S[i + 1], 0, S[i + 1], 1, S[i], 1]);
+      }
+      const ext = hw + 0.55;
+      rb.quad([A[0] - la[0] * ext, A[1] - th, A[2] - la[1] * ext], [A[0] + la[0] * ext, A[1] - th, A[2] + la[1] * ext],
+        [B[0] + lb[0] * ext, B[1] - th, B[2] + lb[1] * ext], [B[0] - lb[0] * ext, B[1] - th, B[2] - lb[1] * ext], [0, -1, 0], info, RK.concrete, [0, 0, 1, 0, 1, 1, 0, 1]);
+      // pillars
+      if (Math.floor(S[i + 1] / 34) !== Math.floor(S[i] / 34) && r.deck[i] && r.deck[i + 1]) {
+        const px = B[0], pz = B[2];
+        const ground = world.heightAt(px, pz);
+        const top = B[1] - th;
+        const clear = top - Math.max(ground, -8);
+        const nr = world.P.nearestRoadPoint(px, pz, 30, true);
+        const blocked = nr && nr.d < nr.road.width / 2 + 2 && nr.y < top - 2;
+        if (clear > 1.5 && !blocked) {
+          const rot = Math.atan2(lb[1], lb[0]);
+          const base = ground < 0 ? ground - 2 : ground - 0.5;
+          if (r.width > 14) {
+            rb.box(px - lb[0] * hw * 0.55, base, pz - lb[1] * hw * 0.55, 1.6, top - base, 1.6, RK.concrete, rot);
+            rb.box(px + lb[0] * hw * 0.55, base, pz + lb[1] * hw * 0.55, 1.6, top - base, 1.6, RK.concrete, rot);
+          } else rb.box(px, base, pz, 2.2, top - base, 2.0, RK.concrete, rot);
+          rb.box(px, top - 1.0, pz, r.width + 0.6, 1.0, 1.8, RK.concrete, rot);
+        }
+      }
+    } else if (r.sidewalk > 0) {
+      // raised sidewalks with curbs, trimmed at the junctions
+      const sw = r.sidewalk;
+      const sA = S[i], sB = S[i + 1];
+      if (sB < trimA + 0.1 || sA > acc - trimB - 0.1) continue;
+      const tA = Math.max(0, (trimA - sA) / (sB - sA)), tB = Math.min(1, (acc - trimB - sA) / (sB - sA));
+      const lerp3 = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
+      const AA = lerp3(A, B, tA), BB = lerp3(A, B, tB);
+      const s0 = sA + (sB - sA) * tA, s1 = sA + (sB - sA) * tB;
+      const h = 0.16;
+      for (const sgn of [-1, 1]) {
+        const ia = [AA[0] + la[0] * hw * sgn, AA[1], AA[2] + la[1] * hw * sgn], ib = [BB[0] + lb[0] * hw * sgn, BB[1], BB[2] + lb[1] * hw * sgn];
+        const oa = [AA[0] + la[0] * (hw + sw) * sgn, AA[1], AA[2] + la[1] * (hw + sw) * sgn], ob = [BB[0] + lb[0] * (hw + sw) * sgn, BB[1], BB[2] + lb[1] * (hw + sw) * sgn];
+        rb.quad([ia[0], ia[1] + h, ia[2]], [ib[0], ib[1] + h, ib[2]], [ob[0], ob[1] + h, ob[2]], [oa[0], oa[1] + h, oa[2]], [0, 1, 0], info, RK.sidewalk, [0, s0, 0, s1, sw, s1, sw, s0]);
+        rb.quad([ia[0], ia[1] - 0.1, ia[2]], [ib[0], ib[1] - 0.1, ib[2]], [ib[0], ib[1] + h, ib[2]], [ia[0], ia[1] + h, ia[2]], [-la[0] * sgn, 0, -la[1] * sgn], info, RK.curb, [0, s0, 0, s1, 0.2, s1, 0.2, s0]);
+      }
+    }
+  }
+}
+
+function buildJunction(rb, world, node) {
+  const hw = nodeHalf(world, node.id);
+  if (hw <= 0) return;
+  const first = world.R.roads[node.edges[0]];
+  const fp = first.a === node.id ? 0 : first.pts.length / 3 - 2;
+  let dx = first.pts[(fp + 1) * 3] - first.pts[fp * 3], dz = first.pts[(fp + 1) * 3 + 2] - first.pts[fp * 3 + 2];
+  const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+  const px = -dz, pz = dx;
+  const y = node.y + 0.015;
+  const info = [0, 0, 0, 0];
+  const c = (a, b) => [node.x + dx * a + px * b, y, node.z + dz * a + pz * b];
+  rb.quad(c(-hw, -hw), c(hw, -hw), c(hw, hw), c(-hw, hw), [0, 1, 0], info, RK.junction, [0, 0, 1, 0, 1, 1, 0, 1]);
+  // corner sidewalk pads
+  let sw = 0; for (const e of node.edges) sw = Math.max(sw, world.R.roads[e].sidewalk);
+  if (sw > 0 && !node.deck) {
+    for (const [sa, sb] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const ca = (hw + sw / 2) * sa, cb = (hw + sw / 2) * sb;
+      const h = 0.16, s2 = sw / 2;
+      const q = (a, b) => [node.x + dx * (ca + a) + px * (cb + b), node.y + h, node.z + dz * (ca + a) + pz * (cb + b)];
+      rb.quad(q(-s2, -s2), q(s2, -s2), q(s2, s2), q(-s2, s2), [0, 1, 0], info, RK.sidewalk, [0, 0, sw, 0, sw, sw, 0, sw]);
+    }
+  }
+}

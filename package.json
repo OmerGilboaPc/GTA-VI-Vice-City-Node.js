@@ -1,0 +1,21 @@
+{
+  "name": "paradise-lost",
+  "private": true,
+  "version": "0.1.0",
+  "description": "PARADISE LOST - an original open-world crime sandbox built with three.js",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173",
+    "test": "vitest run"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}
