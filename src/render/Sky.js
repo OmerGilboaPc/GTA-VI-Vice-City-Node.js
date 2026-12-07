@@ -172,7 +172,7 @@ export class Sky {
     this.hemi.intensity = lerp(A[7], B[7], t) * (1 - storm * 0.3);
     this.exposure = lerp(A[9], B[9], t);
     this.fog.color.copy(G.uFogColor.value);
-    this.fog.density = (0.00013 + storm * 0.0004 + this.fogBoost) * (1 + night * 0.2);
+    this.fog.density = (0.00013 + storm * 0.0004 + this.fogBoost) * (1 + night * 0.2) * (this.fogMul ?? 1);
 
     // shadow camera follows the focus point, snapped to texels to avoid shimmering
     const r = this.shadowRange || 200;

@@ -13,7 +13,16 @@ const JOBS = {
 const _p = {};
 
 export class Jobs {
-  constructor(game) { this.game = game; this.active = null; }
+  constructor(game) {
+    this.game = game; this.active = null;
+    // sitting in a job vehicle offers the job (J to start)
+    game.events.on('enterVehicle', ({ vehicle }) => {
+      const type = this.jobFor(vehicle);
+      if (type && !this.active && !game.missions?.active && !game.races?.active) game.hud.showHelp(`Press <kbd>J</kbd> to start the <b>${JOBS[type].name}</b> job.`, 5);
+    });
+  }
+  jobFor(v) { return v && Object.keys(JOBS).find((k) => k !== 'lifeguard' && JOBS[k].vehicle === v.model) || null; }
+  get types() { return Object.keys(JOBS); }
 
   start(type, poi) {
     const g = this.game, P = g.player, J = JOBS[type];
@@ -142,8 +151,13 @@ export class Jobs {
   }
 
   update(dt) {
-    const a = this.active; if (!a) return;
     const g = this.game, P = g.player, I = g.input;
+    const a = this.active;
+    if (!a) {
+      const type = this.jobFor(P.vehicle);
+      if (type && I.hit('KeyJ') && !g.missions?.active && !g.races?.active) this.start(type, null);
+      return;
+    }
     if (I.hit('KeyJ') && !g.ui.blocking) return this.end(true);
     // leaving the job vehicle for too long ends it
     if (P.vehicle !== a.v) { a.outT += dt; g.hud.setObjective(`Get back in your <b>${a.v.spec.name}</b>.`); if (a.outT > 25 || a.v.destroyed) return this.end(false); return; }

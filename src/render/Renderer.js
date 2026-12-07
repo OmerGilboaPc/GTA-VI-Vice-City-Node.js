@@ -120,6 +120,7 @@ export class Renderer {
 
   // Dynamic resolution: keep frame time near the target (30 FPS floor)
   adapt(dt) {
+    if (this.fixedScale) return; // debug menu: fixed render scale
     this.frameTimes.push(dt);
     if (this.frameTimes.length < 45) return;
     const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
@@ -132,7 +133,7 @@ export class Renderer {
 
   render(exposure) {
     this.renderer.info.reset();
-    this.renderer.toneMappingExposure = exposure;
+    this.renderer.toneMappingExposure = this.exposureOverride || exposure;
     this.composer.render();
   }
 }

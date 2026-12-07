@@ -13,7 +13,7 @@ export const CONTROLS = [
   ['Car / boat', [['W / S', 'Throttle / brake & reverse'], ['A / D', 'Steer'], ['Space', 'Handbrake'], ['H', 'Horn / siren'], ['Q / E', 'Radio station'], ['F', 'Exit']]],
   ['Helicopter', [['W / S', 'Pitch forward / back'], ['A / D', 'Roll'], ['Q / E', 'Yaw'], ['Space / Ctrl', 'Up / down']]],
   ['Plane', [['W / S', 'Throttle up / down'], ['↑ / ↓', 'Pitch'], ['A / D', 'Roll'], ['Q / E', 'Rudder']]],
-  ['General', [['M', 'Map'], ['Esc / P', 'Pause'], ['T', 'Phone'], ['Tab', 'Hold for wheel / stats'], ['F3', 'Performance overlay'], ['F9', 'Free camera / photo mode'], ['Gamepad', 'Supported (standard layout)']]],
+  ['General', [['M', 'Map'], ['Esc / P', 'Pause'], ['T', 'Phone'], ['J', 'Start / quit a side job (in a taxi, cruiser, ambulance or van)'], ['F1 or `', 'Debug menu'], ['F3', 'Performance overlay'], ['F9', 'Free camera'], ['Gamepad', 'Supported (standard layout)']]],
 ];
 
 export class Menus {
@@ -34,7 +34,19 @@ export class Menus {
     this.phone = el('div', 'phone', root);
   }
 
-  get blocking() { return this.open || this.dialog.classList.contains('on') || this.phone.classList.contains('on') || !!this.game.minigames?.active; }
+  // a UI panel that owns the mouse and keyboard is open (gameplay input is blocked)
+  get panelOpen() { return this.open || this.dialog.classList.contains('on') || this.phone.classList.contains('on') || !!this.game.debugMenu?.open; }
+  get blocking() { return this.panelOpen || !!this.game.minigames?.active; }
+
+  // re-capture the mouse after a panel closes, unless another panel is (or is about to be) open.
+  // Deferred a frame so "close A, open B" in one handler never locks the pointer over B.
+  relock() {
+    clearTimeout(this._relockT);
+    this._relockT = setTimeout(() => {
+      const g = this.game;
+      if (g.started && !this.panelOpen && !g.minigames?.active && !g.player?.dead) g.input.lock();
+    }, 30);
+  }
 
   toggle(tab = 'Map') {
     if (this.open) return this.close();
@@ -46,8 +58,8 @@ export class Menus {
     this.game.audio?.duck(true);
   }
   close() {
-    this.open = false; this.game.paused = false; this.root.classList.remove('on');
-    this.game.input.lock(); this.game.audio?.duck(false);
+    this.open = false; this.game.paused = !!this.game.debugMenu?.pausing; this.root.classList.remove('on');
+    this.relock(); this.game.audio?.duck(false);
   }
 
   show(tab) {
@@ -63,7 +75,7 @@ export class Menus {
     const cv = el('canvas', 'map-cv', wrap);
     const legend = el('div', 'map-legend', wrap);
     const types = [['mission', 'Story mission'], ['job', 'Side job'], ['race', 'Race'], ['activity', 'Activity'], ['store', 'Store'], ['clothes', 'Clothing'], ['customs', 'Customs'], ['guns', 'Ammu'], ['hospital', 'Hospital'], ['police', 'Police'], ['gas', 'Gas'], ['marina', 'Marina'], ['beachRental', 'Rentals'], ['heliport', 'Heliport'], ['airport', 'Airport'], ['property', 'Property for sale'], ['safehouse', 'Your property']];
-    legend.innerHTML = '<h3>Legend</h3>' + types.map(([t, n]) => `<div><i style="color:${BLIPS[t].c}">${BLIPS[t].g}</i>${n}</div>`).join('') + '<p class="hint">Click: set waypoint · Right-click: clear · Wheel: zoom · Drag: pan</p>';
+    legend.innerHTML = '<h3>Legend</h3>' + types.map(([t, n]) => `<div><i style="color:${BLIPS[t].c}">${BLIPS[t].g}</i>${n}</div>`).join('') + '<p class="hint">Click: set waypoint · Right-click: clear · Wheel: zoom · Drag: pan · Shift+click: teleport (debug)</p>';
     const resize = () => { cv.width = wrap.clientWidth - 230; cv.height = wrap.clientHeight; draw(); };
     const W2S = (x, z) => { const v = this.mapView; return [cv.width / 2 + (x - v.x) * MAP_SCALE * v.zoom * 4, cv.height / 2 + (z - v.z) * MAP_SCALE * v.zoom * 4]; };
     const S2W = (sx, sy) => { const v = this.mapView; return [v.x + (sx - cv.width / 2) / (MAP_SCALE * v.zoom * 4), v.z + (sy - cv.height / 2) / (MAP_SCALE * v.zoom * 4)]; };
@@ -94,6 +106,11 @@ export class Menus {
         blip(poi.x, poi.z, owned ? 'safehouse' : poi.type, poi.name);
       }
       for (const b of g.hud.blips) blip(b.x, b.z, b.type, b.label);
+      if (g.hud.showCollectibles) { // debug: every uncollected shell and tag
+        const f = g.state.data.found;
+        for (const s of g.world.P.shells) if (!f.shells.includes(s.id)) { const [a, b] = W2S(s.x, s.z); ctx.fillStyle = '#ff9ad0'; ctx.fillRect(a - 3, b - 3, 6, 6); }
+        for (const t of g.world.P.tags) if (!f.tags.includes(t.id)) { const [a, b] = W2S(t.x, t.z); ctx.fillStyle = '#40ff90'; ctx.fillRect(a - 3, b - 3, 6, 6); }
+      }
       if (g.hud.missionBlip) blip(g.hud.missionBlip.x, g.hud.missionBlip.z, 'mission', g.hud.missionBlip.label);
       if (g.hud.waypoint) blip(g.hud.waypoint.x, g.hud.waypoint.z, 'waypoint');
       const p = g.player.pos; const [px, py] = W2S(p.x, p.z);
@@ -107,6 +124,7 @@ export class Menus {
       if (drag && !drag.moved) {
         const r = cv.getBoundingClientRect();
         if (e.button === 2) g.hud.setWaypoint(null);
+        else if (e.shiftKey) { const [x, z] = S2W(e.clientX - r.left, e.clientY - r.top); g.debugTeleport?.(x, z); g.audio?.ui('select'); }
         else { const [x, z] = S2W(e.clientX - r.left, e.clientY - r.top); g.hud.setWaypoint(x, z); g.audio?.ui('select'); }
         draw();
       }
@@ -136,7 +154,7 @@ export class Menus {
   tabStats() {
     const s = this.game.state.data, st = s.stats;
     const box = el('div', 'panel', this.body);
-    const rows = [['Money', formatMoney(s.money)], ['Total earned', formatMoney(st.money)], ['Story missions', `${s.missions.done.length}`], ['Properties owned', s.properties.length], ['Seashells', `${s.found.shells.length} / 40`], ['Graffiti tags', `${s.found.tags.length} / 30`], ['Stunt jumps', `${s.found.jumps.length}`], ['Top speed', `${Math.round(st.maxSpeed)} km/h`], ['Distance travelled', `${(st.distance / 1000).toFixed(1)} km`], ['Times wanted', st.wanted], ['Takedowns', st.kills], ['Fish caught', st.fish], ['Hoops scored', st.hoops], ['Taxi fares', s.jobs.taxi], ['Deliveries', s.jobs.delivery], ['Vigilante', s.jobs.vigilante], ['Paramedic', s.jobs.paramedic], ['Time played', `${Math.floor(st.timePlayed / 60)} min`]];
+    const rows = [['Money', formatMoney(s.money)], ['Total earned', formatMoney(st.money)], ['Story missions', `${s.missions.done.length}`], ['Properties owned', s.properties.length], ['Seashells', `${s.found.shells.length} / 40`], ['Graffiti tags', `${s.found.tags.length} / 30`], ['Stunt jumps', `${s.found.jumps.length}`], ['Top speed', `${Math.round(st.maxSpeed)} km/h`], ['Distance travelled', `${(st.distance / 1000).toFixed(1)} km`], ['Times wanted', st.wanted], ['Takedowns', st.kills], ['Fish caught', st.fish], ['Hoops scored', st.hoops], ['Wasted', st.deaths || 0], ['Cheats used', st.cheats || 0], ['Taxi fares', s.jobs.taxi], ['Deliveries', s.jobs.delivery], ['Vigilante', s.jobs.vigilante], ['Paramedic', s.jobs.paramedic], ['Time played', `${Math.floor(st.timePlayed / 60)} min`]];
     box.innerHTML = '<h2>Stats</h2><table class="stats">' + rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('') + '</table>';
   }
 
@@ -204,19 +222,22 @@ export class Menus {
     }
     d.querySelector('.close').onclick = () => this.closeDialog();
     d.classList.add('on');
+    document.activeElement?.blur?.();
     this.game.input.unlock();
     this.game.paused = !!opts.pause;
   }
-  closeDialog() { this.dialog.classList.remove('on'); this.game.paused = false; this.game.input.lock(); }
+  closeDialog() { this.dialog.classList.remove('on'); this.game.paused = !!this.game.debugMenu?.pausing; this.relock(); }
 
   update() {
-    const I = this.game.input;
-    if (I.hit('Escape') || I.hit('KeyP')) {
+    const g = this.game, I = g.input;
+    if (!g.started) return;
+    if (I.ui('F3')) g.hud.showDebug = !g.hud.showDebug;
+    if (g.debugMenu?.open) return; // the debug menu handles its own keys
+    if (I.ui('Escape') || I.ui('KeyP')) {
       if (this.dialog.classList.contains('on')) this.closeDialog();
-      else if (this.phone.classList.contains('on')) this.game.phone?.close();
-      else this.toggle('Game');
+      else if (this.phone.classList.contains('on')) g.phone?.close();
+      else if (!g.photo) this.toggle('Game');
     }
-    if (I.hit('KeyM') && !this.dialog.classList.contains('on')) { if (this.open && this.tab === 'Map') this.close(); else if (!this.open) this.toggle('Map'); else this.show('Map'); }
-    if (I.hit('F3')) this.game.hud.showDebug = !this.game.hud.showDebug;
+    if (I.ui('KeyM') && !this.dialog.classList.contains('on') && !this.phone.classList.contains('on') && !g.photo) { if (this.open && this.tab === 'Map') this.close(); else if (!this.open) this.toggle('Map'); else this.show('Map'); }
   }
 }

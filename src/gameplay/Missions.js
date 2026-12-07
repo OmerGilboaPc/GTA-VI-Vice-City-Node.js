@@ -165,6 +165,50 @@ export class Missions {
     }
   }
 
+  // ---------- debug / testing ----------
+  // a short label for each step (debug menu)
+  stepLabel(s, i) {
+    const t = s.t, txt = (s.text || '').replace(/<[^>]+>/g, '');
+    if (t === 'talk') return `${i}: talk — ${s.lines[0][0]}`;
+    if (t === 'spawn') return `${i}: spawn ${s.model}`;
+    if (t === 'fn') return `${i}: script`;
+    return `${i}: ${t}${txt ? ' — ' + txt.slice(0, 38) : ''}`;
+  }
+  // Start mission m (if needed) and jump to step k. Skipped steps that set things up are replayed:
+  // vehicles are spawned, scripted steps (weapons, wanted level) run and "get in" steps seat the
+  // player, so the target step works exactly as if it had been reached by playing.
+  jumpTo(m, k) {
+    const g = this.game;
+    if (g.races.active) g.races.end(null, false);
+    k = Math.max(0, Math.min(k, m.steps.length - 1));
+    // restart the mission when it is not running or the target step is behind the current one
+    if (!this.active || this.active.m !== m || k <= this.active.i) {
+      if (this.active) { this.cleanup(); this.active = null; }
+      this.start(m);
+    }
+    const a = this.active;
+    if (!a || k <= a.i) return; // already there (step 0 or steps that run instantly)
+    for (let i = a.i + 1; i < k; i++) {
+      const s = m.steps[i];
+      if (s.t === 'spawn' && !a.vars[s.id]) { const v = g.vehicles.spawn(s.model, s.x, s.z, s.h, { tag: 'mission', persistent: true, color: s.color }); v.persistent = true; a.vars[s.id] = v; }
+      else if (s.t === 'fn') s.fn(g, a);
+      else if (s.t === 'enter') { const v = a.vars[s.id]; if (v && g.player.vehicle !== v) { g.player.teleport(v.pos.x + 3, v.pos.z); g.player.enterVehicle(v); } }
+      else if (s.t === 'goto' || s.t === 'collect') { const x = s.x ?? s.pts?.[s.pts.length - 1]?.[0], z = s.z ?? s.pts?.[s.pts.length - 1]?.[1]; if (x != null) this.moveTo(x, z); }
+    }
+    const t = m.steps[k];
+    if (['fight', 'hold'].includes(t.t)) this.moveTo(t.x + 12, t.z + 12);
+    if (!this.active) return;
+    a.i = k - 1;
+    this.advance();
+  }
+  // move the player (and their vehicle) next to a point
+  moveTo(x, z) {
+    const g = this.game, v = g.player.vehicle;
+    if (v) { const y = v.type === 'boat' ? 0 : Math.max(0, g.world.heightAt(x, z)) + 0.8; v.pos.set(x, y, z); v.vel.set(0, 0, 0); v.vy = 0; }
+    else g.player.teleport(x, z);
+    g.chunks._queue = [];
+  }
+
   fail(reason) {
     const g = this.game, a = this.active; if (!a) return;
     g.hud.showBig('MISSION FAILED', reason, 'fail', 4); g.audio.sfx('fail');

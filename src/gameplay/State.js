@@ -16,7 +16,8 @@ export function defaultState() {
     jobs: { taxi: 0, delivery: 0, vigilante: 0, paramedic: 0, lifeguard: 0 },
     races: {},
     best: {},
-    stats: { kills: 0, wanted: 0, distance: 0, crashes: 0, timePlayed: 0, maxSpeed: 0, jumps: 0, fish: 0, hoops: 0, money: 0 },
+    stats: { kills: 0, wanted: 0, distance: 0, crashes: 0, timePlayed: 0, maxSpeed: 0, jumps: 0, fish: 0, hoops: 0, money: 0, deaths: 0, cheats: 0 },
+    cheatsKnown: [],
     pos: null, hour: 17.6,
     settings: {},
   };

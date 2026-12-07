@@ -55,7 +55,7 @@ export class Combat {
     const blocked = g.ui?.blocking || p.dead || (g.started && !I.mouse.locked && !I.gamepad);
     // weapon switching
     for (let k = 1; k <= 6; k++) if (I.hit('Digit' + k)) { const w = Object.values(WEAPONS).find((w) => w.slot === k && d.weapons[w.id]); if (w) this.select(w.id); }
-    if (I.mouse.wheel && !p.vehicle) this.cycle(Math.sign(I.mouse.wheel));
+    if (I.wheel && !p.vehicle) this.cycle(Math.sign(I.wheel));
     const w = this.current;
     const inVeh = !!p.vehicle;
     this.aiming = !blocked && !p.swimming && (I.btn(2) || I.padVal(6) > 0.5) && !w.melee && !inVeh;
@@ -64,6 +64,7 @@ export class Combat {
     this._padFired = I.padVal(7) > 0.5;
     this.firing = false;
     // reload
+    if (g.cheats?.infAmmo && !w.melee && this.clips[w.id] <= 0) { d.weapons[w.id].ammo = Math.max(d.weapons[w.id].ammo, w.clip); this.clips[w.id] = w.clip; }
     if (this.reloadT > 0) { this.reloadT -= dt; if (this.reloadT <= 0) this.finishReload(w); return; }
     if (I.hit('KeyR') && !w.melee) this.startReload(w);
     if (inVeh && (p.vehicle.type === 'heli' || p.vehicle.type === 'plane')) return;
@@ -97,7 +98,7 @@ export class Combat {
   fire(w) {
     const g = this.game, p = g.player, d = g.state.data;
     this.cool = 1 / w.rate; this.firing = true;
-    this.clips[w.id]--; d.weapons[w.id].ammo--;
+    if (!g.cheats?.infAmmo) { this.clips[w.id]--; d.weapons[w.id].ammo--; }
     this.recoil = Math.min(1, this.recoil + 0.25);
     const { o, dir } = this.aimRay();
     const muzzle = p.vehicle ? p.vehicle.local(0.9, 1.2, 0.4) : new THREE.Vector3(p.pos.x + Math.sin(p.heading) * 0.55 + Math.cos(p.heading) * -0.2, p.pos.y + 1.35, p.pos.z + Math.cos(p.heading) * 0.55 - Math.sin(p.heading) * -0.2);
@@ -149,7 +150,7 @@ export class Combat {
     if (hit.kind === 'world') g.effects.sparks(end, 5, [0.9, 0.8, 0.6]);
     else if (hit.kind === 'vehicle') { g.effects.sparks(end, 8); hit.v.applyDamage(damage * 0.6, g); g.audio?.sfx('ping', end); if (shooter === g.player) this.onPlayerHitVehicle(hit.v); }
     else if (hit.kind === 'human') {
-      const h = hit.h, dmg = damage * (hit.head ? 2.5 : 1);
+      const h = hit.h, dmg = this.playerDamage(damage * (hit.head ? 2.5 : 1), shooter);
       g.effects.blood(end);
       if (h === g.player) g.player.damage(dmg * 0.55, shooter);
       else if (h.cop) g.wanted.hurtOfficer(h, dmg, shooter);
@@ -159,6 +160,13 @@ export class Combat {
       if (shooter === g.player && h.dead && !h.cop && !h.hostile) { g.state.data.stats.kills++; g.events.emit('crime', { type: 'murder', pos: h.pos.clone() }); }
     }
     return hit;
+  }
+
+  // damage dealt by the player, scaled by debug multipliers / one-shot
+  playerDamage(dmg, shooter) {
+    const c = this.game.cheats;
+    if (shooter !== this.game.player || !c) return dmg;
+    return c.oneShot ? 9999 : dmg * (c.damageMul || 1);
   }
 
   onPlayerHitVehicle(v) {
@@ -175,11 +183,12 @@ export class Combat {
       if (h.dead) continue;
       const dx = h.pos.x - p.pos.x, dz = h.pos.z - p.pos.z, d = Math.hypot(dx, dz);
       if (d > w.range || (dx * fx + dz * fz) / (d || 1) < 0.5) continue;
-      const imp = new THREE.Vector3(fx * 4, 0, fz * 4);
+      const imp = new THREE.Vector3(fx * 4, 0, fz * 4), dmg = this.playerDamage(w.damage, p);
       g.audio?.sfx('punch', h.pos);
-      if (h.cop) g.wanted.hurtOfficer(h, w.damage, p);
-      else if (h.hostile) g.missions.hurtHostile(h, w.damage);
-      else g.peds.hurt(h, w.damage, imp, p);
+      if (h.cop) g.wanted.hurtOfficer(h, dmg, p);
+      else if (h.hostile) g.missions.hurtHostile(h, dmg);
+      else g.peds.hurt(h, dmg, imp, p);
+      if (g.cheats?.explosiveFists && w.id === 'fist') this.explode(h.pos.clone().setY(h.pos.y + 0.8), 5, 120, 'self-safe');
       g.events.emit('crime', { type: h.cop ? 'assaultCop' : 'assault', pos: h.pos.clone() });
       g.events.emit('playerAttack', { pos: p.pos.clone() });
       if (h.dead && !h.cop) g.state.data.stats.kills++;

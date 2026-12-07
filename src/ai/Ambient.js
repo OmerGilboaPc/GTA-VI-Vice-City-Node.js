@@ -60,7 +60,15 @@ export class Ambient {
     return out;
   }
 
+  // debug: hide all ambient wildlife and boats
+  setEnabled(on) {
+    this.disabled = !on;
+    for (const m of [this.gBody, this.gWingL, this.gWingR, this.dol, this.fla, this.gat]) if (m) m.visible = on;
+    if (!on) for (const b of this.boats) { if (!b.removed) this.game.vehicles.remove(b); } if (!on) this.boats = [];
+  }
+
   update(dt) {
+    if (this.disabled) return;
     const g = this.game, t = g.time, w = g.world, cam = g.cameraRig.focus || g.camera.position;
     // ---- gulls: circle around anchor points near the coast ----
     let n = 0;

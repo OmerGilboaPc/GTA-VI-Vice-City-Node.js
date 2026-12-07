@@ -43,7 +43,7 @@ export class MiniGames {
   stop() {
     const g = this.game, a = this.active; if (!a) return;
     this.box.classList.remove('on'); this.active = null;
-    g.audio.duck(false); g.input.lock();
+    g.audio.duck(false); g.menus.relock();
     let pay = 0;
     if (a.kind === 'basketball') { pay = a.made * 15; g.state.data.stats.hoops += a.made; g.state.data.best.hoops = Math.max(g.state.data.best.hoops || 0, a.made); }
     if (a.kind === 'darts') pay = a.score >= 400 ? 500 : a.score >= 250 ? 150 : a.score >= 150 ? 40 : 0;

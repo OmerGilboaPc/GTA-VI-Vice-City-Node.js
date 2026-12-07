@@ -59,6 +59,7 @@ export class Player {
     const g = this.game, I = g.input;
     if (this.dead) { this.anim = 'dead'; this.deadT += dt; return; }
     if (this.vehicle) { this.updateInVehicle(dt); return; }
+    if (g.cheats?.noclip) { this.updateNoclip(dt); return; }
     const cam = g.cameraRig;
     // movement input relative to camera
     let mx = I.axis('KeyA', 'KeyD') + I.padAxis(0), mz = I.axis('KeyS', 'KeyW') - I.padAxis(1);
@@ -74,10 +75,12 @@ export class Player {
     const sprint = (I.key('ShiftLeft') || I.padBtn(0)) && this.stamina > 0.05;
     const walk = I.key('AltLeft');
     let target = this.swimming ? (sprint ? 3.2 : 1.8) : walk ? 1.6 : sprint ? 8.2 : 5.4;
+    if (g.cheats?.fastRun && sprint && !this.swimming) target *= 1.7;
+    target *= g.cheats?.speedMul || 1;
     target *= mag;
     const aiming = g.combat?.aiming;
     if (aiming) target = Math.min(target, 2.4);
-    if (sprint && mag > 0.1) this.stamina = Math.max(0, this.stamina - dt * (this.swimming ? 0.12 : 0.06));
+    if (sprint && mag > 0.1) this.stamina = Math.max(0, this.stamina - dt * (this.swimming ? 0.12 : 0.06) / (g.state.data.fitness || 1));
     else this.stamina = Math.min(1, this.stamina + dt * 0.15);
 
     const accel = this.onGround || this.swimming ? 14 : 2.5;
@@ -88,7 +91,7 @@ export class Player {
     else if (mag > 0.1) this.heading = dampAngle(this.heading, Math.atan2(dx, dz), this.swimming ? 4 : 12, dt);
 
     // jump
-    if ((I.hit('Space') || I.padBtn(1)) && this.onGround && !this.swimming && !g.ui?.blocking) { this.vy = 6.4; this.onGround = false; g.events.emit('jump'); }
+    if ((I.hit('Space') || I.padBtn(1)) && this.onGround && !this.swimming && !g.ui?.blocking) { this.vy = 6.4 * (g.cheats?.superJump ? 2.4 : 1); this.onGround = false; g.events.emit('jump'); }
 
     // integrate
     this.pos.x += this.vel.x * dt; this.pos.z += this.vel.z * dt;
@@ -124,7 +127,7 @@ export class Player {
       if (this.pos.y > surf.y + 0.05 || this.vy > 0) {
         this.vy -= 22 * dt; this.pos.y += this.vy * dt; this.onGround = false;
         if (this.pos.y <= surf.y) {
-          if (this.vy < -16) this.damage((-this.vy - 16) * 7, 'fall');
+          if (this.vy < -16 && !g.cheats?.superJump) this.damage((-this.vy - 16) * 7, 'fall');
           this.pos.y = surf.y; this.vy = 0; this.onGround = true;
         }
       } else { this.pos.y = surf.y; this.vy = 0; this.onGround = true; }
@@ -141,6 +144,19 @@ export class Player {
 
     // enter vehicle
     if (I.hit('KeyF') || I.padBtn(3)) this.tryEnter();
+  }
+
+  // debug fly mode: no collision, camera-relative flight (Space up, Ctrl down, Shift fast)
+  updateNoclip(dt) {
+    const g = this.game, I = g.input, yaw = g.cameraRig.yaw;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = -fz, rz = fx;
+    const mx = I.axis('KeyA', 'KeyD'), mz = I.axis('KeyS', 'KeyW'), my = I.axis('ControlLeft', 'Space');
+    const sp = I.key('ShiftLeft') ? 90 : 22;
+    this.pos.x += (fx * mz + rx * mx) * sp * dt; this.pos.z += (fz * mz + rz * mx) * sp * dt; this.pos.y += my * sp * dt;
+    this.vel.set(0, 0, 0); this.vy = 0; this.onGround = false; this.swimming = false;
+    if (mx || mz) this.heading = Math.atan2(fx * mz + rx * mx, fz * mz + rz * mx);
+    this.speed = 0; this.anim = 'fall';
+    if (I.hit('KeyF')) this.tryEnter();
   }
 
   syncSeat() {

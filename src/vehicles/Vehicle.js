@@ -5,7 +5,9 @@ import { clamp, damp, lerp, wrapAngle } from '../core/math.js';
 
 const _s = { y: 0, deck: false, water: false, terrain: 0 };
 const _hit = { px: 0, pz: 0, nx: 0, nz: 0, hit: false };
-const GRAV = 22; // a bit stronger than real gravity: snappier arcade jumps
+const GRAV0 = 22; // a bit stronger than real gravity: snappier arcade jumps
+// tunable vehicle physics shared with cheats and the debug menu
+export const VPHYS = { gravity: 1 };
 
 let nextId = 1;
 export class Vehicle {
@@ -57,7 +59,7 @@ export class Vehicle {
   }
 
   applyDamage(amount, game) {
-    if (this.destroyed) return;
+    if (this.destroyed || this.invuln || (this.driverIsPlayer && game?.cheats?.vehInvuln)) return;
     this.health -= amount; this.dmgAccum = (this.dmgAccum || 0) + amount;
     this.damage = clamp(1 - this.health / 1000, 0, 1);
     if (this.health < 250 && !this.onFire) this.onFire = 0.01;
@@ -143,7 +145,7 @@ export class Vehicle {
     if (this.pos.y > gy + 0.25 || this.vy > 0.5) {
       // airborne
       this.grounded = false; this.airborneT += dt;
-      this.vy -= GRAV * dt;
+      this.vy -= GRAV0 * VPHYS.gravity * dt;
       this.pos.y += this.vy * dt;
       this.pitch = damp(this.pitch, clamp(-this.vy * 0.02, -0.4, 0.4), 1.5, dt);
       if (this.pos.y <= gy) {
@@ -243,7 +245,7 @@ export class Vehicle {
     const hL = wh(this.pos.x + rx * W, this.pos.z + rz * W), hR = wh(this.pos.x - rx * W, this.pos.z - rz * W);
     const planing = clamp(Math.abs(vLong) / sp.maxSpeed, 0, 1);
     const targetY = (hB + hS + hL + hR) / 4 + planing * (sp.kayak ? 0 : 0.35) - (this.sinking > 0 ? this.sinking * 0.4 : 0);
-    if (this.pos.y > targetY + 0.3) { this.vy -= GRAV * dt; this.pos.y += this.vy * dt; if (this.pos.y < targetY) { if (this.vy < -6) game?.events?.emit('splash', { pos: this.pos.clone(), v: -this.vy }); this.vy = 0; this.pos.y = targetY; } }
+    if (this.pos.y > targetY + 0.3) { this.vy -= GRAV0 * VPHYS.gravity * dt; this.pos.y += this.vy * dt; if (this.pos.y < targetY) { if (this.vy < -6) game?.events?.emit('splash', { pos: this.pos.clone(), v: -this.vy }); this.vy = 0; this.pos.y = targetY; } }
     else { this.vy = (targetY - this.pos.y) * 6; this.pos.y = damp(this.pos.y, targetY, 6, dt); if (this.vy > 3 && planing > 0.6) { this.pos.y += 0.05; } }
     const tPitch = -Math.atan2(hB - hS, sp.L * 0.8) - planing * 0.12 * (sp.kayak ? 0 : 1) * (c.throttle > 0 ? 1 : 0.4);
     const tRoll = Math.atan2(hL - hR, sp.W * 0.9) + this.yawRate * planing * (sp.jetski ? 0.55 : 0.3);
@@ -280,7 +282,7 @@ export class Vehicle {
     // vertical
     const lift = power ? c.lift * 14 : 0;
     this.vy = damp(this.vy, lift, power ? 1.8 : 0, dt);
-    if (!power) this.vy -= GRAV * 0.6 * dt;
+    if (!power) this.vy -= GRAV0 * VPHYS.gravity * 0.6 * dt;
     if (this.pos.y > 900) this.vy = Math.min(this.vy, 0);
     this.pos.x += this.vel.x * dt; this.pos.y += this.vy * dt; this.pos.z += this.vel.z * dt;
     if (this.pos.y < gy) {
@@ -334,7 +336,7 @@ export class Vehicle {
     }
     const nf = new THREE.Vector3(0, 0, 1).applyEuler(new THREE.Euler(-this.pitchUp, this.heading, 0, 'YXZ'));
     this.vel.copy(nf).multiplyScalar(v);
-    this.vy = this.vel.y - GRAV * (1 - Math.min(1, lift)) * (onGround ? 0 : 1) * 0.6;
+    this.vy = this.vel.y - GRAV0 * VPHYS.gravity * (1 - Math.min(1, lift)) * (onGround ? 0 : 1) * 0.6;
     this.pos.x += this.vel.x * dt; this.pos.z += this.vel.z * dt; this.pos.y += this.vy * dt;
     if (this.pos.y < gy) {
       const impact = -this.vy;

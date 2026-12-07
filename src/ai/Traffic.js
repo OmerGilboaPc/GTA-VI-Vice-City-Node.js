@@ -49,6 +49,7 @@ export class Traffic {
       if (roll < 0.04) model = 'police'; else if (roll < 0.06 && r.type !== 'rural') model = 'bus'; else if (roll < 0.075) model = 'ambulance';
       const v = this.game.vehicles.spawn(model, _p.x, _p.z, Math.atan2(_p.tx, _p.tz), { seed, tag: model === 'police' ? 'police' : 'traffic', y: _p.y });
       v.engineOn = true;
+      if (this.game.cheats?.pinkTraffic) { v._origColor = v.color; v.color = 0xff3fa4; }
       v.ai = { road: r, dir, d: dist, lane, speed: r.speed * 0.6, aggr: 0.85 + rnd() * 0.35, junction: null, waitT: 0, honkT: 0, physics: false, hit: false, calmT: 0, rng: rnd };
       v.driverPed = { look: randomLook(new RNG(seed)) };
       v.wasOccupied = true;

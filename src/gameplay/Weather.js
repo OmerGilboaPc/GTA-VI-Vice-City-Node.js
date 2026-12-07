@@ -39,7 +39,7 @@ export class Weather {
   }
   update(dt) {
     const g = this.game;
-    this.timer -= dt;
+    if (!this.locked) this.timer -= dt;
     if (this.timer <= 0) { const opts = NEXT[this.type]; this.set(opts[Math.floor(Math.random() * opts.length)]); }
     const T = TYPES[this.type];
     this.cloud = damp(this.cloud, T.cloud, 0.08, dt); this.storm = damp(this.storm, T.storm, 0.08, dt);

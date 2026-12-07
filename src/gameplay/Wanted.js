@@ -52,10 +52,14 @@ export class Wanted {
   setLevel(l) {
     const g = this.game;
     l = clamp(l, 0, 5);
+    if (g.cheats?.noWanted && l > this.level) return; // never wanted also blocks scripted stars
+    if (g.cheats?.freezeWanted && l !== this.level && !this._force) return;
     if (l > this.level) { g.audio?.sfx('wanted'); g.state.data.stats.wanted = Math.max(g.state.data.stats.wanted, l); }
     if (l === 0 && this.level > 0) { g.hud?.notify('You lost the cops.'); this.clear(); }
     this.level = l;
   }
+  // set the level even when it is frozen (debug menu)
+  forceLevel(l) { this._force = true; this.setLevel(l); this._force = false; }
   spot(p) { this.lastKnown.copy(p); this.searching = false; this.unseenT = 0; this.coolT = 0; this.searchZone = null; }
 
   clear() {
@@ -151,14 +155,14 @@ export class Wanted {
           this.searching = true;
           if (!this.searchZone) this.searchZone = { x: this.lastKnown.x, z: this.lastKnown.z, r: 80 + this.level * 45 };
           const inside = Math.hypot(target.x - this.searchZone.x, target.z - this.searchZone.z) < this.searchZone.r;
-          if (!inside) { this.coolT += dt; if (this.coolT > 8 + this.level * 3) this.setLevel(0); }
+          if (!inside && !g.cheats?.freezeWanted) { this.coolT += dt; if (this.coolT > 8 + this.level * 3) this.setLevel(0); }
           else this.coolT = Math.max(0, this.coolT - dt * 0.5);
         }
       }
     }
     // spawn reinforcements
     this.spawnT -= dt;
-    if (this.level > 0 && this.spawnT <= 0 && !P.dead) {
+    if (this.level > 0 && this.spawnT <= 0 && !P.dead && !g.cheats?.noPolice) {
       this.spawnT = 3;
       const cars = this.units.filter((u) => !u.destroyed && !u.police.leave).length;
       if (cars < UNITS[this.level]) this.spawnCar();

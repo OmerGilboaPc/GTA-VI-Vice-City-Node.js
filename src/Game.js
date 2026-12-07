@@ -36,6 +36,12 @@ import { Jobs } from './gameplay/Jobs.js';
 import { Races } from './gameplay/Races.js';
 import { MiniGames } from './gameplay/MiniGames.js';
 import { Missions } from './gameplay/Missions.js';
+import { Cheats } from './gameplay/Cheats.js';
+import { DebugRegistry } from './debug/DebugRegistry.js';
+import { DebugMenu } from './debug/DebugMenu.js';
+import { DebugLog, DebugOverlays } from './debug/DebugTools.js';
+import { registerSections, teleport } from './debug/sections.js';
+import { registerScenarios, registerLog, registerPhone } from './debug/scenarios.js';
 
 export const START = { x: 2003, z: -60, heading: Math.PI };
 
@@ -48,7 +54,9 @@ export class Game {
     this.time = 0;
     this.systems = [];
     this.paused = false;
+    this.timeScale = 1;   // gameplay speed (slow motion / fast forward), from cheats and the debug menu
     this.events = new Events();
+    this.debugLog = new DebugLog(this); // captures events and errors from the start
     this.weatherWet = 0;
   }
 
@@ -101,7 +109,7 @@ export class Game {
     this.hud = new HUD(this);
     this.menus = new Menus(this);
     this.ui = this.menus;
-    this.cheats = {};
+    this.cheats = new Cheats(this);
     this.markers = new Markers(this.scene);
     this.phone = new Phone(this);
     this.minigames = new MiniGames(this);
@@ -110,10 +118,25 @@ export class Game {
     this.missions = new Missions(this);
     this.activities = new Activities(this);
     this.ambient = new Ambient(this);
+    // developer debug menu (F1 / `): every system registers its controls in game.debug
+    this.debug = new DebugRegistry(this);
+    this.debugOverlays = new DebugOverlays(this);
+    this.debugSystems = [this.debugOverlays];
+    this.debugTeleport = (x, z) => teleport(this, x, z);
+    registerScenarios(this.debug, this);
+    registerSections(this.debug, this);
+    registerPhone(this.debug, this);
+    registerLog(this.debug, this);
+    this.debugMenu = new DebugMenu(this, this.debug);
     this.fps = 30; this.frameMs = 0;
     this.events.on('playerDied', () => this.onWasted());
     document.addEventListener('pointerlockchange', () => {
-      if (this.started && !document.pointerLockElement && !this.menus.blocking && !this.player.dead) this.menus.toggle('Game');
+      if (!this.started || document.pointerLockElement || this.menus.blocking || this.player.dead) return;
+      if (performance.now() - (this.input.unlockT || 0) < 600) return; // we released it ourselves (a panel opened)
+      // Esc in photo mode releases the pointer (the key itself may never reach the page): leave photo mode
+      if (this.photo) { this.photoMode(false); return; }
+      if (this.controller === this.freeCam) return; // free camera: click to re-capture
+      this.menus.toggle('Game');
     });
     // the player's own ride, parked at the curb
     const nr = this.nav.nearest(START.x, START.z, 40, (r) => r.type !== 'service');
@@ -153,6 +176,9 @@ export class Game {
     const d = this.state.data;
     if (d.hour != null) this.sky.hour = d.hour;
     for (const id of Object.keys(d.weapons)) this.combat.clips[id] = null;
+    this.cheats._revealed = -1;
+    if (d.maxHealth) { this.player.maxHealth = d.maxHealth; this.player.health = Math.min(this.player.health, d.maxHealth); }
+    if (d.outfit) this.activities.wear(d.outfit);
     if (d.pos) { this.player.teleport(d.pos[0], d.pos[2]); this.cameraRig.yaw = this.player.heading + Math.PI; }
     this.wanted.reset();
     if (!quiet) this.hud.notify('Save loaded.');
@@ -185,6 +211,7 @@ export class Game {
   }
 
   onWasted() {
+    if (this.phone.isOpen) this.phone.close(true);
     this.hud.showBig('WASTED', 'Hospital bills: $300', 'wasted');
     this.audio.sfx('wasted');
     this.state.data.stats.deaths = (this.state.data.stats.deaths || 0) + 1;
@@ -234,26 +261,31 @@ export class Game {
 
   frame(dtOverride) {
     const now = performance.now();
-    const dt = dtOverride ?? Math.min((now - this._last) / 1000, 0.1);
-    this.frameMs = damp(this.frameMs, (now - this._last), 5, dt);
+    const realDt = dtOverride ?? Math.min((now - this._last) / 1000, 0.1);
+    this.frameMs = damp(this.frameMs, (now - this._last), 5, realDt);
     this.fps = 1000 / Math.max(1, this.frameMs);
     this._last = now;
+    // simulation step: real time scaled by the game speed (slow motion cheat, debug menu)
+    const dt = Math.min(realDt * this.timeScale, 0.1);
     this.input.pollGamepad();
-    if (this.photo && (this.input.hit('Escape') || this.input.hit('KeyT') || this.input.hit('F9'))) { this.photoMode(false); this.input.pressed.clear(); }
+    if (this.photo && (this.input.ui('Escape') || this.input.ui('KeyT') || this.input.ui('F9'))) { this.photoMode(false); this.input.pressed.clear(); }
+    this.debugMenu?.update(realDt);
     if (!this.minigames.active) this.menus.update();
     this.minigames.update(dt);
     this.phone.update();
+    this.input.blocked = this.menus.panelOpen;
     if (this.started && this.input.click(0) && !this.menus.blocking && !this.input.mouse.locked) this.input.lock();
+    for (const s of this.debugSystems || []) s.update?.(dt, this);
     if (!this.paused) {
       this.time += dt;
       G.uTime.value = this.time;
       if (this.input.hit('F9')) this.controller = this.controller === this.freeCam ? this.player : this.freeCam;
       if (this.controller === this.freeCam) this.freeCam.update(dt);
       else this.player.update(dt);
-      this.traffic.update(dt);
+      if (!this.cheats.freezeAI) this.traffic.update(dt);
       this.vehicles.update(dt);
       this.player.syncSeat();
-      this.peds.update(dt);
+      if (!this.cheats.freezeAI) this.peds.update(dt);
       this.combat.update(dt);
       this.combat.updateProjectiles(dt);
       this.wanted.update(dt);
@@ -264,6 +296,7 @@ export class Game {
       this.races.update(dt);
       this.weather.update(dt);
       this.ambient.update(dt);
+      this.cheats.update(dt);
       this.effects.update(dt);
       this.updateVehicleFx(dt);
       for (const s of this.systems) s.update?.(dt, this);
@@ -272,8 +305,8 @@ export class Game {
       this.gfx.grade.uniforms.uDamage.value = damp(this.gfx.grade.uniforms.uDamage.value, this.player.dead ? 0 : clamp(1 - this.player.health / 45, 0, 1) * 0.8, 3, dt);
       if (this.controller !== this.freeCam) this.cameraRig.update(dt, this);
     }
-    this.hud.update(dt);
-    this.audio.update(dt);
+    this.hud.update(realDt);
+    this.audio.update(realDt);
     this.markers.update(dt, this.time, this.camera.position);
     const humans = this.peds.list.concat(this.wanted.officers, this.missions.hostiles);
     if (!this.player.hidden) humans.push(this.player);
@@ -285,8 +318,8 @@ export class Game {
     this.landmarks.userData.animate(this.time);
     const spd = this.controller === this.freeCam ? this.freeCam.speed : this.cameraRig.speed || 0;
     this.chunks.update(this.camera.position, this.loading ? 40 : 5, spd);
-    this.gfx.render(this.sky.exposure);
-    if (!dtOverride) this.gfx.adapt(dt);
+    if (!this.noRender) this.gfx.render(this.sky.exposure); // noRender: headless test runs
+    if (!dtOverride) this.gfx.adapt(realDt);
     this.input.endFrame();
   }
 }
