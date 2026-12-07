@@ -125,7 +125,7 @@ export class VehicleSystem {
     for (const v of this.list) {
       const dx = v.pos.x - center.x, dz = v.pos.z - center.z;
       if (dx * dx + dz * dz > simR2 && !v.driverIsPlayer) continue;
-      if (v.ai && !v.ai.physics) continue; // kinematic traffic is moved by the traffic system
+      if ((v.ai && !v.ai.physics) || v.kinematic) continue; // kinematic traffic / police heli are moved by their AI
       if (v.tag === 'parked' && !v.driver && v.speed < 0.05 && v.grounded && !v.disturbed) continue; // sleeping
       if (v.anchored && !v.driver) { v.vel.set(0, 0, 0); v.ctrl.throttle = 0; }
       v.update(dt, g);

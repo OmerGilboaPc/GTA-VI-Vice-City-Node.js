@@ -36,6 +36,19 @@ export class WorldData {
     if (k === 'bayfront') return 'Bayfront Park';
     return NAMES.districts[k] || k;
   }
+  // map labels: the centroid of each district's land cells
+  computeLabels() {
+    const { gw, gh, res, minX, minZ } = WORLD, acc = new Map();
+    for (let j = 0; j < gh; j += 4) for (let i = 0; i < gw; i += 4) {
+      const x = minX + i * res, z = minZ + j * res;
+      if (this.heightAt(x, z) < 0.2) continue;
+      const k = this.zoneKey(x, z);
+      if (k === 'none' || k === 'sandbar') continue;
+      const a = acc.get(k) || { x: 0, z: 0, n: 0 }; a.x += x; a.z += z; a.n++; acc.set(k, a);
+    }
+    this.labels = [...acc].filter(([, a]) => a.n > 6).map(([k, a]) => ({ key: k, name: k === 'bayfront' ? 'Bayfront Park' : NAMES.districts[k] || k, x: a.x / a.n, z: a.z / a.n }));
+    return this.labels;
+  }
   isWater(x, z) { return this.heightAt(x, z) < 0; }
   waterType(x, z) { return this.T.waterType[this.idx(x, z)]; }
   depthAt(x, z) { return -Math.min(0, this.heightAt(x, z)); }

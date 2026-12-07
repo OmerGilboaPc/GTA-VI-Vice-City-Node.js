@@ -9,7 +9,7 @@ import { ChunkManager } from './world/ChunkManager.js';
 import { buildLandmarks, buildLampPoints } from './world/Props.js';
 import { QUALITY_PRESETS, DEFAULT_QUALITY } from './config/quality.js';
 import { Input } from './core/Input.js';
-import { clamp } from './core/math.js';
+import { clamp, damp } from './core/math.js';
 import { Events } from './core/Events.js';
 import { CameraRig } from './core/CameraRig.js';
 import { Player } from './actors/Player.js';
@@ -18,6 +18,14 @@ import { VehicleSystem } from './vehicles/VehicleSystem.js';
 import { RoadNav } from './ai/RoadNav.js';
 import { Traffic } from './ai/Traffic.js';
 import { Peds } from './ai/Peds.js';
+import { GameState } from './gameplay/State.js';
+import { Effects } from './render/Effects.js';
+import { Combat } from './gameplay/Combat.js';
+import { Wanted } from './gameplay/Wanted.js';
+import { Weather } from './gameplay/Weather.js';
+import { Audio } from './audio/Audio.js';
+import { HUD } from './ui/HUD.js';
+import { Menus } from './ui/Menus.js';
 
 export const START = { x: 2003, z: -60, heading: Math.PI };
 
@@ -65,6 +73,22 @@ export class Game {
     this.cameraRig.yaw = START.heading + Math.PI;
     this.traffic = new Traffic(this);
     this.peds = new Peds(this);
+    // gameplay systems & UI
+    this.state = new GameState();
+    this.effects = new Effects(this.scene);
+    this.combat = new Combat(this);
+    this.wanted = new Wanted(this);
+    this.weather = new Weather(this);
+    this.audio = new Audio(this);
+    this.world.computeLabels();
+    this.hud = new HUD(this);
+    this.menus = new Menus(this);
+    this.ui = this.menus;
+    this.fps = 30; this.frameMs = 0;
+    this.events.on('playerDied', () => this.onWasted());
+    document.addEventListener('pointerlockchange', () => {
+      if (this.started && !document.pointerLockElement && !this.menus.blocking && !this.player.dead) this.menus.toggle('Game');
+    });
     // the player's own ride, parked at the curb
     const nr = this.nav.nearest(START.x, START.z, 40, (r) => r.type !== 'service');
     let cx = START.x - 6.5, cz = START.z - 6, ch = START.heading;
@@ -90,6 +114,69 @@ export class Game {
     onProgress?.(1, 'Ready');
   }
 
+  // called from the start button (a user gesture): audio can start now
+  onStart() {
+    this.started = true;
+    this.audio.start();
+    if (this.state.hasSave()) this.loadSave(true);
+    else this.hud.showHelp('Press <kbd>F</kbd> to get in your car. <kbd>M</kbd> map · <kbd>Esc</kbd> pause · <kbd>T</kbd> phone', 9);
+  }
+
+  loadSave(quiet = false) {
+    if (!this.state.load()) return false;
+    const d = this.state.data;
+    if (d.hour != null) this.sky.hour = d.hour;
+    for (const id of Object.keys(d.weapons)) this.combat.clips[id] = null;
+    if (d.pos) { this.player.teleport(d.pos[0], d.pos[2]); this.cameraRig.yaw = this.player.heading + Math.PI; }
+    this.wanted.reset();
+    if (!quiet) this.hud.notify('Save loaded.');
+    else this.hud.notify('Welcome back to ' + 'Port Solara' + '.');
+    return true;
+  }
+
+  // respawn at the nearest hospital or police station
+  respawn(kind) {
+    const p = this.player, pos = p.vehicle ? p.vehicle.pos : p.pos;
+    let best = null, bd = Infinity;
+    for (const q of this.world.P.pois) if (q.type === kind) { const d = Math.hypot(q.x - pos.x, q.z - pos.z); if (d < bd) { bd = d; best = q; } }
+    this.wanted.reset();
+    p.dead = false; p.health = p.maxHealth; p.armor = 0; p.anim = 'idle';
+    if (best) { p.teleport(best.x + Math.sin(best.heading) * 3, best.z + Math.cos(best.heading) * 3); p.heading = best.heading; this.cameraRig.yaw = best.heading + Math.PI; }
+    this.sky.hour = (this.sky.hour + 4) % 24;
+    this.gfx.grade.uniforms.uWasted.value = 0;
+    this.chunks._queue = [];
+    this.events.emit('respawn', { kind });
+  }
+
+  onWasted() {
+    this.hud.showBig('WASTED', 'Hospital bills: $300', 'wasted');
+    this.audio.sfx('wasted');
+    this.state.data.stats.deaths = (this.state.data.stats.deaths || 0) + 1;
+    setTimeout(() => { this.state.addMoney(-Math.min(300, this.state.data.money)); this.respawn('hospital'); }, 4500);
+  }
+
+  // wakes, splashes, burning wrecks, tyre smoke
+  updateVehicleFx(dt) {
+    const fx = this.effects, c = this.cameraRig.focus;
+    for (const v of this.vehicles.list) {
+      const dx = v.pos.x - c.x, dz = v.pos.z - c.z;
+      if (dx * dx + dz * dz > 200 * 200) continue;
+      if (v.onFire > 0 && !v.destroyed) fx.fire(v.local(0, 0.9, (v.spec.L || 4) * 0.35), 0.7);
+      if (v.destroyed && Math.random() < 0.3) fx.fire(v.local(0, 0.6, 0), 1.0);
+      if (v.type === 'boat' && v.speed > 2 && Math.abs(v.pos.y) < 1.5) {
+        const dir = { x: Math.sin(v.heading), z: Math.cos(v.heading) };
+        fx.wake(v.local(0, 0, -(v.spec.L || 5) * 0.45), dir, v.speed);
+        if (v.speed > 10 && Math.random() < 0.3) fx.wake(v.local(0, 0, (v.spec.L || 5) * 0.3), dir, v.speed * 0.5);
+      }
+      if (v.type === 'car' && v.grounded && v.driverIsPlayer) {
+        const lat = Math.abs(v.vel.x * Math.cos(v.heading) - v.vel.z * Math.sin(v.heading));
+        if (lat > 5 && Math.random() < 0.6) { fx.dust(v.local(0.8, 0.2, -(v.spec.L || 4) * 0.4), 1, [0.75, 0.75, 0.78]); fx.dust(v.local(-0.8, 0.2, -(v.spec.L || 4) * 0.4), 1, [0.75, 0.75, 0.78]); }
+      }
+      if (v.type !== 'boat' && v.inWater && !v._splashed) { v._splashed = true; fx.splash(v.pos, Math.min(10, v.speed + Math.abs(v.vy || 0))); this.audio.sfx('splash', v.pos); }
+      if (!v.inWater) v._splashed = false;
+    }
+  }
+
   setQuality(key) {
     if (!QUALITY_PRESETS[key]) return;
     this.qualityKey = key; this.quality = QUALITY_PRESETS[key];
@@ -112,8 +199,12 @@ export class Game {
   frame(dtOverride) {
     const now = performance.now();
     const dt = dtOverride ?? Math.min((now - this._last) / 1000, 0.1);
+    this.frameMs = damp(this.frameMs, (now - this._last), 5, dt);
+    this.fps = 1000 / Math.max(1, this.frameMs);
     this._last = now;
     this.input.pollGamepad();
+    this.menus.update();
+    if (this.started && this.input.click(0) && !this.menus.blocking && !this.input.mouse.locked) this.input.lock();
     if (!this.paused) {
       this.time += dt;
       G.uTime.value = this.time;
@@ -124,10 +215,21 @@ export class Game {
       this.vehicles.update(dt);
       this.player.syncSeat();
       this.peds.update(dt);
+      this.combat.update(dt);
+      this.combat.updateProjectiles(dt);
+      this.wanted.update(dt);
+      this.weather.update(dt);
+      this.effects.update(dt);
+      this.updateVehicleFx(dt);
       for (const s of this.systems) s.update?.(dt, this);
+      this.state.data.stats.timePlayed += dt;
+      if (this.player.dead) this.gfx.grade.uniforms.uWasted.value = Math.min(1, this.gfx.grade.uniforms.uWasted.value + dt * 0.6);
+      this.gfx.grade.uniforms.uDamage.value = damp(this.gfx.grade.uniforms.uDamage.value, this.player.dead ? 0 : clamp(1 - this.player.health / 45, 0, 1) * 0.8, 3, dt);
       if (this.controller !== this.freeCam) this.cameraRig.update(dt, this);
     }
-    const humans = this.peds.list.slice();
+    this.hud.update(dt);
+    this.audio.update(dt);
+    const humans = this.peds.list.concat(this.wanted.officers);
     if (!this.player.hidden) humans.push(this.player);
     this.humans.update(humans, this.camera.position);
     const focus = this.controller === this.freeCam ? this.camera.position : this.cameraRig.focus;
