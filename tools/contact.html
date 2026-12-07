@@ -1,0 +1,36 @@
+<!DOCTYPE html><html><body style="margin:0;background:#222"><canvas id="c"></canvas><script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+const q = new URLSearchParams(location.search);
+const files = q.get('f').split('|'); const cols = +(q.get('cols') || 4); const W = 1600, cell = W / cols, rows = Math.ceil(files.length / cols);
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true }); r.setSize(W, rows * cell); r.setScissorTest(true);
+r.toneMapping = THREE.NeutralToneMapping;
+const pm = new THREE.PMREMGenerator(r); const env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const labels = [];
+async function items() { const out = [];
+  for (const f of files) { let g; try { g = await loader.loadAsync(f); } catch (e) { labels.push('ERR ' + f + e.message); continue; }
+    if (!q.get('split')) { out.push([f.split('/').pop(), g.scene]); continue; }
+    g.scene.updateMatrixWorld(true); let n = g.scene; while (n.children.length === 1) n = n.children[0];
+    n.children.forEach((c, k) => { const h = new THREE.Group(); c.updateMatrixWorld(true); const cl = c.clone(); cl.matrixAutoUpdate = false; cl.matrix.copy(c.matrixWorld); h.add(cl); out.push([f.split('/').pop().slice(0, 12) + '#' + k + ' ' + c.name.slice(0, 20), h]); });
+  } return out; }
+const list = await items(); const rows2 = Math.ceil(list.length / cols); r.setSize(W, rows2 * cell);
+window.done = false;
+for (let i = 0; i < list.length; i++) { const g = { scene: list[i][1] };
+  const s = new THREE.Scene(); s.background = new THREE.Color(0x9cc4e8); s.environment = env;
+  const sun = new THREE.DirectionalLight(0xfff0dd, 2.5); sun.position.set(3, 5, 2); s.add(sun); s.add(new THREE.HemisphereLight(0xbfe0ff, 0x806040, 1));
+  if (q.get('night')) { s.background = new THREE.Color(0x101830); sun.intensity = 0.1; s.environmentIntensity = 0.1; }
+  s.add(g.scene); g.scene.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(g.scene); const sz = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3());
+  let tris = 0; g.scene.traverse((o) => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
+  const R = sz.length() * 0.5 / Math.sin(17.5 * Math.PI / 180) * 0.62; const cam = new THREE.PerspectiveCamera(35, 1, R * 0.01, R * 10);
+  cam.position.set(c.x + R * 1.1, c.y + R * 0.35, c.z + R * 1.5); cam.lookAt(c);
+  const x = (i % cols) * cell, y = (rows2 - 1 - Math.floor(i / cols)) * cell;
+  r.setViewport(x, y, cell, cell); r.setScissor(x, y, cell, cell); r.render(s, cam);
+  labels.push(`${i}: ${list[i][0].slice(0, 40)} ${sz.x.toFixed(0)}x${sz.y.toFixed(0)}x${sz.z.toFixed(0)} ${tris | 0}t`);
+}
+const d = document.createElement('pre'); d.style.cssText = 'position:absolute;top:0;left:0;color:#fff;font:14px monospace;background:#0008;margin:0'; d.textContent = labels.join('\n'); document.body.appendChild(d);
+window.done = true;
+</script></body></html>
