@@ -203,6 +203,7 @@ export class Combat {
     }
     for (const h of g.peds.nearby(pos, radius)) { const f = 1 - h.pos.distanceTo(pos) / radius; g.peds.hurt(h, damage * f, h.pos.clone().sub(pos).normalize().multiplyScalar(10 * f), source); }
     for (const o of g.wanted?.officers || []) { const d = o.pos.distanceTo(pos); if (d < radius) g.wanted.hurtOfficer(o, damage * (1 - d / radius), source); }
+    for (const o of g.missions?.hostiles || []) { const d = o.pos.distanceTo(pos); if (d < radius) g.missions.hurtHostile(o, damage * (1 - d / radius)); }
     const pd = g.player.pos.distanceTo(pos);
     if (pd < radius && source !== 'self-safe') g.player.damage(damage * (1 - pd / radius) * 0.6, 'explosion');
   }

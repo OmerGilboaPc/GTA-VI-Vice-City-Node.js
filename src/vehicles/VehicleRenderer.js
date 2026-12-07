@@ -129,7 +129,7 @@ export class VehicleRenderer {
           _p.set(sx * hx, r + (v.wheelOffsets ? v.wheelOffsets[w] : 0), front ? hz : -hz).applyQuaternion(_q).add(v.pos);
           const wq = new THREE.Quaternion().setFromEuler(new THREE.Euler(v.wheelSpin || 0, front ? v.steerAngle || 0 : 0, 0, 'YXZ'));
           const q2 = _q.clone().multiply(wq);
-          _m.compose(_p, q2, new THREE.Vector3(r * 0.9 * (spec.class === 'bus' ? 1.4 : 1), r, r));
+          _m.compose(_p, q2, new THREE.Vector3(r * 1.35 * (spec.class === 'bus' ? 1.3 : 1), r, r));
           this.wheels.setMatrixAt(j, _m);
         }
       } else if (v.type === 'heli') {

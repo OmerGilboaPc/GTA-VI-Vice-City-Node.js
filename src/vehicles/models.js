@@ -86,6 +86,24 @@ class MB {
 }
 
 // Rounded cross-section ring at station z: half width w, bottom y0, top y1, bevel b, tumblehome t (top narrower)
+// Catmull-Rom resample of profile stations [z, w, y0, y1] to n stations
+function smoothStations(p, n) {
+  if (p.length < 3 || n <= p.length) return p;
+  const out = [], z0 = p[0][0], z1 = p[p.length - 1][0];
+  const at = (i) => p[Math.max(0, Math.min(p.length - 1, i))];
+  for (let k = 0; k < n; k++) {
+    const z = z0 + (z1 - z0) * (k / (n - 1));
+    let i = 0; while (i < p.length - 2 && p[i + 1][0] < z) i++;
+    const P0 = at(i - 1), P1 = at(i), P2 = at(i + 1), P3 = at(i + 2);
+    const t = Math.max(0, Math.min(1, (z - P1[0]) / ((P2[0] - P1[0]) || 1)));
+    const cr = (a, b, c, d) => 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t * t * t);
+    const row = [z];
+    for (let c = 1; c < 4; c++) row.push(Math.min(Math.max(P1[c], P2[c]) + 0.03, Math.max(Math.min(P1[c], P2[c]) - 0.03, cr(P0[c], P1[c], P2[c], P3[c]))));
+    out.push(row);
+  }
+  return out;
+}
+
 function ring(z, w, y0, y1, b = 0.12, t = 0) {
   const wt = w - t;
   b = Math.min(b, (y1 - y0) * 0.45, w * 0.45);
@@ -138,9 +156,18 @@ for (const [k, t] of Object.entries(CAR_TYPES)) {
 function buildCar(spec) {
   const m = new MB();
   const isBox = spec.class === 'van' || spec.class === 'ambulance' || spec.class === 'bus';
-  // lower body: insert wheel arch stations by lifting bottom around wheels
-  const rings = spec.p.map(([z, w, y0, y1]) => ring(z, w, y0, y1, 0.14, 0.04));
+  // lower body: dense, smoothly interpolated stations with wheel-arch cut-outs
+  const st = smoothStations(spec.p, spec.class === 'bus' ? 2 : 30);
+  const archR = spec.wheelR * 1.16, axles = [spec.wb / 2, -spec.wb / 2];
+  const rings = st.map(([z, w, y0, y1]) => {
+    let lift = y0;
+    for (const az of axles) { const d = Math.abs(z - az); if (d < archR) lift = Math.max(lift, spec.wheelR + Math.sqrt(archR * archR - d * d) * 0.98); }
+    lift = Math.min(lift, y1 - 0.14);
+    return ring(z, w, lift, y1, 0.14, 0.04);
+  });
   m.loft(rings, (nx, ny, nz) => (ny < -0.6 ? VK.trim : VK.paint));
+  // dark wheel wells
+  if (spec.class !== 'bus') for (const az of axles) m.box(0, spec.wheelR + archR * 0.55, az, spec.W * 0.86, archR * 0.9, archR * 1.9, VK.trim);
   // cabin / greenhouse
   if (spec.cab) {
     const cr = spec.cab.map(([z, w, y0, y1]) => ring(z, w, y0, y1, 0.1, 0.14));
@@ -199,6 +226,27 @@ function buildCar(spec) {
     m.box(0, 0.75, -0.2, 1.0, 0.15, 0.6, VK.color); m.box(0, 1.0, -0.5, 1.0, 0.5, 0.1, VK.color);
     m.col = [1, 1, 1];
   }
+  // details: plates, exhausts, door seams, spoilers, side skirts
+  const W2 = spec.W / 2;
+  m.col = [0.92, 0.92, 0.88];
+  m.box(0, rear[2] + 0.3, zR - 0.02, 0.5, 0.12, 0.02, VK.color); m.box(0, front[2] + 0.14, zF + 0.035, 0.46, 0.1, 0.02, VK.color);
+  m.col = [1, 1, 1];
+  if (!isBox) {
+    for (const sx of [-1, 1]) m.box(sx * 0.42, rear[2] + 0.08, zR - 0.04, 0.09, 0.07, 0.12, VK.chrome);
+    if (spec.cab) {
+      const mid = spec.p[Math.floor(spec.p.length / 2)];
+      const ys = mid[2] + 0.14, ye = mid[3] - 0.06, xs = mid[1] + 0.004;
+      for (const zz of [spec.cab[1][0] + 0.1, spec.cab[2][0] + 0.15]) for (const sx of [-1, 1]) m.fquad([sx * xs, ys, zz], [sx * xs, ys, zz + 0.025], [sx * xs, ye, zz + 0.025], [sx * xs, ye, zz], VK.trim);
+      // door handles
+      for (const sx of [-1, 1]) m.box(sx * (xs + 0.005), ye - 0.1, spec.cab[2][0] - 0.05, 0.02, 0.03, 0.16, VK.chrome);
+    }
+  }
+  if (spec.class === 'sports' || spec.class === 'super') {
+    const sy = rear[3] + (spec.class === 'super' ? 0.22 : 0.08);
+    m.box(0, sy, zR + 0.18, W2 * 1.7, 0.04, 0.3, VK.trim);
+    for (const sx of [-1, 1]) m.box(sx * W2 * 0.6, (rear[3] + sy) / 2, zR + 0.2, 0.05, sy - rear[3], 0.12, VK.trim);
+  }
+  if (spec.class === 'muscle') { m.box(0, spec.p[spec.p.length - 2][3] + 0.06, 1.1, 0.5, 0.12, 0.8, VK.trim); }
   // dark interior volume so open/transparent glass reads correctly
   if (spec.cab) m.box(0, (spec.cab[1][2] + spec.cab[1][3]) / 2, (spec.cab[1][0] + spec.cab[2][0]) / 2, spec.cab[1][1] * 1.7, (spec.cab[1][3] - spec.cab[1][2]) * 0.8, (spec.cab[2][0] - spec.cab[1][0]) * 0.9, VK.interior);
   return m.build();

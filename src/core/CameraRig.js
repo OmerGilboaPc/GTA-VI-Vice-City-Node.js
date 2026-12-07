@@ -82,7 +82,7 @@ export class CameraRig {
       pos.x += (Math.random() - 0.5) * s; pos.y += (Math.random() - 0.5) * s; pos.z += (Math.random() - 0.5) * s;
     }
     this.camera.position.copy(pos);
-    if (d < 0.05) this.camera.rotation.set(this.pitch, this.yaw + Math.PI, 0, 'YXZ');
+    if (d < 0.05) this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     else this.camera.lookAt(this.target);
     this.focus = v ? v.pos : p.pos;
     this.speed = v ? v.speed : p.speed;

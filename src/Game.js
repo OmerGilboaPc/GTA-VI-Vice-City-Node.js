@@ -18,6 +18,7 @@ import { VehicleSystem } from './vehicles/VehicleSystem.js';
 import { RoadNav } from './ai/RoadNav.js';
 import { Traffic } from './ai/Traffic.js';
 import { Peds } from './ai/Peds.js';
+import { Ambient } from './ai/Ambient.js';
 import { GameState } from './gameplay/State.js';
 import { Effects } from './render/Effects.js';
 import { Combat } from './gameplay/Combat.js';
@@ -99,6 +100,7 @@ export class Game {
     this.races = new Races(this);
     this.missions = new Missions(this);
     this.activities = new Activities(this);
+    this.ambient = new Ambient(this);
     this.fps = 30; this.frameMs = 0;
     this.events.on('playerDied', () => this.onWasted());
     document.addEventListener('pointerlockchange', () => {
@@ -252,6 +254,7 @@ export class Game {
       this.jobs.update(dt);
       this.races.update(dt);
       this.weather.update(dt);
+      this.ambient.update(dt);
       this.effects.update(dt);
       this.updateVehicleFx(dt);
       for (const s of this.systems) s.update?.(dt, this);
