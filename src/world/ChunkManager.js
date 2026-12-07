@@ -45,6 +45,8 @@ export class ChunkManager {
     this._queue = [];
   }
 
+  setModels(lib) { this.models = lib; }
+
   setQuality(q) {
     this.q = q;
     this.viewDistance = q.viewDistance; this.detailRadius = q.detailRadius; this.vegRadius = q.palmRadius;
@@ -76,8 +78,11 @@ export class ChunkManager {
     const blds = w.chunkBuildings[w.chunkKey(c.cx, c.cz)];
     if (blds.length) {
       const gb = new GeoBuilder();
-      for (const b of blds) buildShell(gb, b);
+      const lib = this.models?.ready ? this.models : null;
+      for (const b of blds) if (!(lib && b.shape === 'model')) buildShell(gb, b);
       if (!gb.empty) { const m = new THREE.Mesh(gb.build(), this.mats.facade); m.castShadow = true; m.receiveShadow = true; g.add(m); }
+      const mg = lib && lib.buildChunkGeometry(blds);
+      if (mg) { const m = new THREE.Mesh(mg, lib.material); m.castShadow = true; m.receiveShadow = true; m.name = 'models'; g.add(m); }
     }
     g.name = `chunk-${c.ci}-${c.cj}`;
     c.far = g; this.root.add(g);

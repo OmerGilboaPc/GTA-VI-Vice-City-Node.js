@@ -5,6 +5,7 @@ import { Sky } from './render/Sky.js';
 import { Water } from './render/Water.js';
 import { G } from './render/globals.js';
 import { WorldData } from './world/WorldData.js';
+import { ModelLibrary } from './world/models/ModelLibrary.js';
 import { ChunkManager } from './world/ChunkManager.js';
 import { buildLandmarks, buildLampPoints } from './world/Props.js';
 import { QUALITY_PRESETS, DEFAULT_QUALITY } from './config/quality.js';
@@ -64,6 +65,12 @@ export class Game {
     this.sky.setShadowQuality(this.quality.shadowMap, this.quality.shadowRange);
     this.water = new Water(this.scene, this.world, this.quality.waterSegments);
     this.chunks = new ChunkManager(this.scene, this.world, this.quality);
+    await step(0.31, 'Unpacking the skyline');
+    try {
+      this.models = await new ModelLibrary().load((p) => onProgress?.(0.31 + p * 0.05, 'Unpacking the skyline'));
+      this.models.setAnisotropy(Math.min(8, this.gfx.renderer.capabilities.getMaxAnisotropy()));
+      this.chunks.setModels(this.models);
+    } catch (e) { console.warn('Building models failed to load, using procedural fallbacks', e); }
     await step(0.36, 'Raising landmarks');
     this.landmarks = buildLandmarks(this.world, this.chunks.mats);
     this.scene.add(this.landmarks);

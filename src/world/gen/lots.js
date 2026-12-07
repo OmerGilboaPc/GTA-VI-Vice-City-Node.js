@@ -2,6 +2,7 @@
 import { WORLD, GRID, ISLAND_AVENUES, ISLAND_STREET_Z, HIGHWAY_X, EXPRESSWAY_Z, ZONE_IDS, ZONE_KEYS, DOWNTOWN_CENTER, HEIGHTS_CENTER, ISLETS } from './layout.js';
 import { RNG, hash2, fbm } from '../../core/rng.js';
 import { clamp } from '../../core/math.js';
+import { assignModels } from './modelLots.js';
 
 export const FACADE = { curtain: 0, punched: 1, ribbon: 2, deco: 3, warehouse: 4, house: 5, balcony: 6 };
 
@@ -378,6 +379,9 @@ export function generateLots(T, R) {
       add(s); placed++;
     }
   });
+
+  // swap suitable lots for modelled buildings
+  assignModels(buildings);
 
   // final ground heights from terrain
   for (const b of buildings) {

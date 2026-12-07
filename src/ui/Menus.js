@@ -1,4 +1,5 @@
 // Pause menu (map with waypoints, stats, settings, controls, save/load), shop dialogs and phone.
+import { MODEL_CREDITS } from '../world/models/manifest.js';
 import { WORLD } from '../world/gen/layout.js';
 import { BLIPS, MAP_SCALE } from './MapImage.js';
 import { QUALITY_PRESETS } from '../config/quality.js';
@@ -25,7 +26,7 @@ export class Menus {
       <div class="menu-body"></div>`;
     this.nav = this.root.querySelector('nav');
     this.body = this.root.querySelector('.menu-body');
-    this.tabs = ['Map', 'Brief', 'Stats', 'Settings', 'Controls', 'Game'];
+    this.tabs = ['Map', 'Brief', 'Stats', 'Settings', 'Controls', 'Credits', 'Game'];
     this.tabs.forEach((t) => { const b = el('button', '', this.nav, t); b.onclick = () => this.show(t); });
     this.open = false;
     this.mapView = { x: 0, z: 0, zoom: 0.5 };
@@ -169,6 +170,14 @@ export class Menus {
   tabControls() {
     const box = el('div', 'panel controls', this.body);
     box.innerHTML = '<h2>Controls</h2>' + CONTROLS.map(([h, rows]) => `<div class="ctl"><h3>${h}</h3>${rows.map(([k, d]) => `<div><kbd>${k}</kbd><span>${d}</span></div>`).join('')}</div>`).join('');
+  }
+
+  tabCredits() {
+    const box = el('div', 'panel controls credits', this.body);
+    const link = (u) => (u ? ` <a href="${u}" target="_blank" rel="noopener">source</a>` : '');
+    box.innerHTML = '<h2>Credits</h2><p>PARADISE LOST: an original game. The world, vehicles, people, music and effects are generated in code.</p>'
+      + '<h3>Building models</h3><p>Used under Creative Commons Attribution 4.0 (CC-BY-4.0), optimized and re-scaled for the game.</p>'
+      + MODEL_CREDITS.map((c) => `<div class="cr"><b>${c.title}</b> by ${c.author.replace(/\s*\(.*\)$/, '')}${link(c.source)}</div>`).join('');
   }
 
   tabGame() {

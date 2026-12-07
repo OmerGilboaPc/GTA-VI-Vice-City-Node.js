@@ -20,6 +20,12 @@ export function buildShell(gb, b) {
   setFor(gb, b);
   const rng = new RNG(b.seed + 11);
   switch (b.shape) {
+    case 'model': { // fallback when the model library is unavailable: a plain glass box
+      const loop = rectLoop(b.x, b.z, b.w * 0.92, b.d * 0.92);
+      gb.walls(loop, base, y0 + H, PART.facade, { convex: true, vBase: -3 });
+      gb.cap(loop, y0 + H, true, PART.roof);
+      break;
+    }
     case 'box': case 'rounded': case 'ellipse': {
       let loop;
       const podium = b.podiumH > 0 && b.h > 40;
@@ -252,6 +258,7 @@ function triWall(gb, a, b2, c, n) {
 
 // Close-range detail: rooftop equipment, awnings, signs, helipads.
 export function buildDetail(gb, b) {
+  if (b.shape === 'model') return;
   const rng = new RNG(b.seed + 99);
   const yTop = b.y0 + b.h;
   setFor(gb, b);
