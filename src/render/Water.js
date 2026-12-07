@@ -129,7 +129,7 @@ function buildGrid(segments) {
 }
 
 export class Water {
-  constructor(scene, world, segments = 200) {
+  constructor(scene, world, segments = 200, reflection = null) {
     this.world = world;
     this.dataTex = buildWaterDataTexture(world);
     this.normalTex = buildDetailNormals();
@@ -138,7 +138,11 @@ export class Water {
       uData: { value: this.dataTex }, uNormalTex: { value: this.normalTex },
       uWorldMin: { value: new THREE.Vector2(WORLD.minX, WORLD.minZ) },
       uWorldSize: { value: new THREE.Vector2(WORLD.maxX - WORLD.minX, WORLD.maxZ - WORLD.minZ) },
+      // planar reflection (see Reflections.js); off until a WaterReflection is attached
+      uRefl: { value: null }, uReflMatrix: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uReflStrength: { value: 1 },
     };
+    this.uniforms = uniforms;
+    if (reflection) this.attachReflection(reflection);
     const m = new THREE.MeshStandardMaterial({ color: 0x1a6a8a, roughness: 0.06, metalness: 0.0, envMapIntensity: 1.0 });
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms, { uTime: G.uTime, uNight: G.uNight, uWaveAmp: G.uWaveAmp, uWet: G.uWet, uSunDir: G.uSunDir });
@@ -169,6 +173,7 @@ export class Water {
         .replace('#include <common>', `#include <common>
           uniform sampler2D uData; uniform sampler2D uNormalTex; uniform vec2 uWorldMin; uniform vec2 uWorldSize;
           uniform float uTime; uniform float uNight; uniform float uWet; uniform vec3 uSunDir;
+          uniform sampler2D uRefl; uniform mat4 uReflMatrix; uniform float uReflOn; uniform float uReflStrength;
           varying vec3 vWPos; varying vec3 vWaveN; varying float vCrest; varying vec4 vData;
           ${GLSL_NOISE}`)
         .replace('#include <normal_fragment_begin>', `
@@ -215,15 +220,32 @@ export class Water {
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           // subsurface scattering on wave faces looking toward the sun
           float sss = pow(max(dot(normalize(cameraPosition - vWPos), -uSunDir) * 0.5 + 0.5, 0.0), 4.0) * max(vCrest, 0.0);
-          totalEmissiveRadiance += wc * (0.12 + sss * 0.35) * (1.0 - uNight * 0.85) * (1.0 - fFoam);`);
+          totalEmissiveRadiance += wc * (0.12 + sss * 0.35) * (1.0 - uNight * 0.85) * (1.0 - fFoam);`)
+        .replace('#include <opaque_fragment>', `
+          // planar reflection: mirrored scene, distorted by the waves, weighted by Fresnel
+          if (uReflOn > 0.5) {
+            vec4 rc = uReflMatrix * vec4(vWPos.x, 0.0, vWPos.z, 1.0);
+            vec2 ruv = rc.xy / rc.w + wn.xz * vec2(0.05, 0.035) * (0.4 + 0.6 * detailFade);
+            vec3 refl = texture2D(uRefl, clamp(ruv, 0.001, 0.999)).rgb;
+            vec3 Vw = normalize(cameraPosition - vWPos);
+            float Fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(wn, Vw), 0.0, 1.0), 5.0);
+            Fr = clamp(Fr * 1.15, 0.0, 1.0) * (1.0 - fFoam) * uReflStrength;
+            outgoingLight = mix(outgoingLight, refl, Fr);
+          }
+          #include <opaque_fragment>`);
     };
-    m.customProgramCacheKey = () => 'water-v1';
+    m.customProgramCacheKey = () => 'water-v2';
     this.material = m;
     this.mesh = new THREE.Mesh(buildGrid(segments), m);
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true;
     this.mesh.renderOrder = 1;
     scene.add(this.mesh);
+  }
+
+  attachReflection(r) {
+    this.uniforms.uRefl = r.uniforms.uRefl; this.uniforms.uReflMatrix = r.uniforms.uReflMatrix;
+    this.uniforms.uReflOn = r.uniforms.uReflOn; this.uniforms.uReflStrength = r.uniforms.uReflStrength;
   }
 
   update(camPos) {

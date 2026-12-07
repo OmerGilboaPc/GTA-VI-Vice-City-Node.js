@@ -53,12 +53,29 @@ gives about 30–60 FPS. Lower the quality in **Esc → Settings** if needed.
 |---|---|
 | M | Map (click to set a GPS waypoint) |
 | T | Phone (contacts, jobs, races, camera, cheats) |
-| J | Quit the current job or race |
+| J | Start a side job (in a taxi, cruiser, ambulance or van) · quit the current job or race |
 | Esc / P | Pause menu: settings, save / load, controls |
+| F1 or ` | Debug menu |
 | F3 | Performance overlay |
 | F9 | Free camera |
 
 A gamepad (standard layout) is supported.
+
+## Cheat codes
+
+Open the phone (T) → **Cheats** and type a code (or tap a known one). There are 33 codes covering the player, weapons, wanted level, time, weather, vehicles, money and chaos. Every code starts hidden. One is revealed for every 3 seashells and every 3 graffiti tags you find, and two for each story mission you finish. Typing any correct code also adds it to the list. Toggle codes, such as god mode, turn off when entered again.
+
+## Debug menu
+
+Press **F1** or **`** for the developer debug menu, which lets you test any feature or situation without playing for hours. It is a searchable side panel (press **/** to search):
+- **Scenarios:** 33 one-click setups, such as a night storm chase at 5 stars, the heist vault hold, the boat getaway, a stunt plane over the bay, dusk on Ocean Drive, rush hour and getting wasted or busted.
+- **Gameplay:** player (god mode, noclip, health, outfits), teleport (districts, every place, bookmarks; Shift+click on the pause map), weapons, vehicles (spawn any of the 22, repair, tune, physics), wanted level and police, missions (start, pass, fail, jump to any step), jobs, races, mini-games, collectibles and properties.
+- **World:** time, game speed, weather, crowds and AI.
+- **Rendering and tools:** graphics (every render feature and its settings, debug views such as collision shapes, the chunk grid and the road graph), camera and HUD, audio, save export and import, cheats, performance counters and a live event and error log.
+
+Right-click a control to add it to **Favorites**, or right-click a live value to pin it to the on-screen **watch** panel. Turn off **Pause** to tweak things while the game runs.
+
+`node tools/debug-smoke.mjs` (with `npx vite preview --port 4173` running) loads the game headless. It runs every debug action, cheat code and scenario, plus the phone's code-entry flow, and fails on any error.
 
 ## What's in the world
 
@@ -82,7 +99,10 @@ A gamepad (standard layout) is supported.
 - Building facades use a shader with procedural windows, *interior mapping* (fake rooms behind the glass), lit windows at night and neon trims.
 - About 460 lots use modelled buildings. `tools/optimize-models.mjs` bakes, re-scales, simplifies and meshopt-compresses the sources in `Models/` into `public/models/`. At runtime all their textures share two texture arrays, so each chunk's model buildings render in one draw call, with pastel tints and lit windows at night.
 - Lighting: Khronos Neutral tone mapping, a world-space occlusion map baked from building footprints, and sun shadows that follow the camera.
-- Post-processing: bloom, color grading, vignette, SMAA or FXAA. Dynamic resolution keeps the frame rate up.
+- At night a pool of real point lights, from street lamps, Art Deco neon, car headlights and police light bars, follows the camera and lights every surface. The player's car has a spotlight headlight, which casts shadows on Ultra.
+- Reflections: a cube-map capture around the camera, refreshed one face per frame, makes glass, car paint and wet roads reflect the city. A planar mirror makes the bay reflect the skyline, sunsets and neon.
+- Atmosphere pass (uses scene depth): ground-hugging height fog, sun haze, god rays at sunrise and sunset, and a night glow over the skyline.
+- Post-processing: bloom, color grading, sharpening, MSAA and SMAA or FXAA, speed blur and raindrops on the lens. Wet roads ripple in the rain, and lightning lights the scene. Contact shadows ground cars and people. Dynamic resolution keeps the frame rate up.
 
 To re-run the model pipeline after changing `Models/` or the prototype table: `node tools/optimize-models.mjs`.
 - WebAudio synthesis for engines, sirens, guns, ambience and the music.

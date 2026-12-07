@@ -221,7 +221,7 @@ export class Vegetation {
         col.setRGB(0.85 + h * 0.25, 0.9 + h * 0.15, 0.8 + h * 0.2);
         mesh.setColorAt(k, col);
       });
-      mesh.castShadow = hi; mesh.receiveShadow = false;
+      mesh.castShadow = hi; mesh.receiveShadow = hi;
       mesh.customDepthMaterial = this.depthMaterial;
       mesh.computeBoundingSphere();
       group.add(mesh);

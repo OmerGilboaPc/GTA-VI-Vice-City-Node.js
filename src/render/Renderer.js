@@ -9,22 +9,64 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { G } from './globals.js';
+import { AtmospherePass } from './AtmospherePass.js';
 
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null }, uNight: G.uNight, uDusk: G.uDusk, uTime: G.uTime,
     uVignette: { value: 0.22 }, uSat: { value: 1.03 }, uFlash: { value: 0 }, uDamage: { value: 0 }, uWasted: { value: 0 },
-    uRain: { value: 0 },
+    uRain: { value: 0 }, uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) }, uSharpen: { value: 0.25 },
+    uSpeed: { value: 0 }, uLensRain: { value: 1 }, uMotionBlur: { value: 1 },
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse; uniform float uNight; uniform float uDusk; uniform float uTime;
     uniform float uVignette; uniform float uSat; uniform float uFlash; uniform float uDamage; uniform float uWasted; uniform float uRain;
+    uniform vec2 uTexel; uniform float uSharpen; uniform float uSpeed; uniform float uLensRain; uniform float uMotionBlur;
     varying vec2 vUv;
     float h12(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+    // raindrops on the lens: a few drops per cell that slide down and refract the image
+    vec2 lensDrops(vec2 uv, float t, out float mask) {
+      vec2 offs = vec2(0.0); mask = 0.0;
+      for (int k = 0; k < 2; k++) {
+        float sc = k == 0 ? 7.0 : 13.0;
+        vec2 g = uv * vec2(sc * 1.6, sc);
+        vec2 id = floor(g); vec2 f = fract(g) - 0.5;
+        float r = h12(id + float(k) * 7.3);
+        if (r < 0.62) continue;
+        float life = fract(t * (0.08 + r * 0.1) + r * 9.0);
+        vec2 c = vec2((h12(id + 3.1) - 0.5) * 0.6, 0.35 - life * 0.9 * step(0.85, r));
+        vec2 dv = (f - c) * vec2(1.6, 1.0);
+        float d = length(dv);
+        float rad = 0.16 + 0.12 * h12(id + 1.7);
+        float m = smoothstep(rad, rad * 0.6, d) * (1.0 - smoothstep(0.75, 1.0, life));
+        offs += dv * m * 0.06; mask = max(mask, m);
+      }
+      return offs;
+    }
     void main(){
-      vec4 c = texture2D(tDiffuse, vUv);
+      vec2 uv = vUv;
+      float dropMask = 0.0;
+      if (uRain * uLensRain > 0.01) uv += lensDrops(vUv, uTime, dropMask) * uRain * uLensRain;
+      vec4 c = texture2D(tDiffuse, uv);
       vec3 col = c.rgb;
+      // contrast-adaptive sharpening (offsets the softness of dynamic resolution / AA)
+      if (uSharpen > 0.0) {
+        vec3 n = texture2D(tDiffuse, uv + vec2(0.0, uTexel.y)).rgb, s = texture2D(tDiffuse, uv - vec2(0.0, uTexel.y)).rgb;
+        vec3 e = texture2D(tDiffuse, uv + vec2(uTexel.x, 0.0)).rgb, w = texture2D(tDiffuse, uv - vec2(uTexel.x, 0.0)).rgb;
+        vec3 mn = min(col, min(min(n, s), min(e, w))), mx = max(col, max(max(n, s), max(e, w)));
+        vec3 amp = clamp(min(mn, 2.0 - mx) / max(mx, 1e-4), 0.0, 1.0);
+        vec3 wgt = -sqrt(amp) * uSharpen * 0.2;
+        col = max((col + (n + s + e + w) * wgt) / (1.0 + 4.0 * wgt), 0.0);
+      }
+      // speed blur: radial smear toward the screen edges at high speed
+      if (uSpeed * uMotionBlur > 0.01) {
+        vec2 dir = (uv - 0.5); float k = uSpeed * uMotionBlur * 0.035 * smoothstep(0.1, 0.6, length(dir));
+        vec3 acc = col;
+        for (int i = 1; i <= 6; i++) acc += texture2D(tDiffuse, uv - dir * k * float(i) / 6.0).rgb;
+        col = acc / 7.0;
+      }
+      col = mix(col, col * 1.08 + 0.01, dropMask * uRain * uLensRain * 0.5);
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       // saturation (a touch more at dusk for the neon/pastel look)
       col = mix(vec3(l), col, uSat + uDusk * 0.06 - uWasted * 1.0);
@@ -75,14 +117,21 @@ export class Renderer {
   buildComposer() {
     const r = this.renderer, q = this.quality;
     const size = r.getDrawingBufferSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(Math.max(1, size.x), Math.max(1, size.y), { type: THREE.HalfFloatType, samples: 0 });
+    // HDR scene target with a depth texture (atmosphere pass) and optional MSAA
+    const rt = new THREE.WebGLRenderTarget(Math.max(1, size.x), Math.max(1, size.y), { type: THREE.HalfFloatType, samples: q.msaa || 0 });
+    rt.depthTexture = new THREE.DepthTexture(Math.max(1, size.x), Math.max(1, size.y), THREE.UnsignedIntType);
     this.composer = new EffectComposer(r, rt);
     this.renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(this.renderPass);
+    this.atmosphere = new AtmospherePass(this.camera);
+    this.atmosphere.enabled = !!q.atmosphere;
+    this.atmosphere.u.uRaysOn.value = q.godRays ? 1 : 0;
+    this.composer.addPass(this.atmosphere);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.55, 0.55, 0.92);
     this.bloom.enabled = q.bloom;
     this.composer.addPass(this.bloom);
     this.grade = new ShaderPass(GradeShader);
+    this.grade.uniforms.uSharpen.value = q.sharpen ?? 0.25;
     this.composer.addPass(this.grade);
     this.composer.addPass(new OutputPass());
     this.aa = q.aa === 'smaa' ? new SMAAPass() : new FXAAPass();
@@ -90,9 +139,23 @@ export class Renderer {
     this._composerReady = true;
   }
 
+  // rebuild the post chain (MSAA sample count changes need a new render target)
+  rebuildComposer() {
+    const keep = { bloom: this.bloom && { e: this.bloom.enabled, s: this.bloom.strength, t: this.bloom.threshold, r: this.bloom.radius }, grade: this.grade && Object.fromEntries(Object.entries(this.grade.uniforms).map(([k, v]) => [k, v.value])) };
+    this.composer.renderTarget1.dispose(); this.composer.renderTarget2.dispose();
+    this.buildComposer();
+    if (keep.bloom) Object.assign(this.bloom, { enabled: keep.bloom.e, strength: keep.bloom.s, threshold: keep.bloom.t, radius: keep.bloom.r });
+    if (keep.grade) for (const [k, v] of Object.entries(keep.grade)) if (k !== 'tDiffuse' && this.grade.uniforms[k] && typeof v !== 'object') this.grade.uniforms[k].value = v;
+    this.resize();
+  }
+
   setQuality(q) {
+    const prev = this.quality;
     this.quality = q;
+    if (this.composer && (prev.msaa || 0) !== (q.msaa || 0)) { this.rebuildComposer(); return; }
     if (this.bloom) this.bloom.enabled = q.bloom;
+    if (this.atmosphere) { this.atmosphere.enabled = !!q.atmosphere; this.atmosphere.u.uRaysOn.value = q.godRays ? 1 : 0; }
+    if (this.grade) this.grade.uniforms.uSharpen.value = q.sharpen ?? 0.25;
     if (this.composer) {
       const wantSmaa = q.aa === 'smaa';
       if (wantSmaa !== this.aa instanceof SMAAPass) {
@@ -115,6 +178,7 @@ export class Renderer {
     if (this.composer) {
       this.composer.setPixelRatio(pr);
       this.composer.setSize(w, h);
+      this.grade?.uniforms.uTexel.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr));
     }
   }
 

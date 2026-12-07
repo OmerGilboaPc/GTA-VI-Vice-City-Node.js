@@ -37,11 +37,15 @@ import { Races } from './gameplay/Races.js';
 import { MiniGames } from './gameplay/MiniGames.js';
 import { Missions } from './gameplay/Missions.js';
 import { Cheats } from './gameplay/Cheats.js';
+import { LocalLights } from './render/LocalLights.js';
+import { WaterReflection, CityProbe } from './render/Reflections.js';
+import { ContactShadows } from './render/ContactShadows.js';
 import { DebugRegistry } from './debug/DebugRegistry.js';
 import { DebugMenu } from './debug/DebugMenu.js';
 import { DebugLog, DebugOverlays } from './debug/DebugTools.js';
 import { registerSections, teleport } from './debug/sections.js';
 import { registerScenarios, registerLog, registerPhone } from './debug/scenarios.js';
+import { registerRenderDebug } from './debug/renderSections.js';
 
 export const START = { x: 2003, z: -60, heading: Math.PI };
 
@@ -87,6 +91,12 @@ export class Game {
     this.lampPoints = buildLampPoints(this.world);
     this.scene.add(this.lampPoints);
     this.gfx.init(this.scene);
+    // lighting & reflection features (quality-dependent, all toggleable in the debug menu)
+    this.localLights = new LocalLights(this);
+    this.waterReflection = new WaterReflection(this);
+    this.water.attachReflection(this.waterReflection);
+    this.cityProbe = new CityProbe(this);
+    this.contactShadows = new ContactShadows(this);
 
     // actors & vehicles
     this.nav = new RoadNav(this.world);
@@ -125,6 +135,7 @@ export class Game {
     this.debugTeleport = (x, z) => teleport(this, x, z);
     registerScenarios(this.debug, this);
     registerSections(this.debug, this);
+    registerRenderDebug(this.debug, this);
     registerPhone(this.debug, this);
     registerLog(this.debug, this);
     this.debugMenu = new DebugMenu(this, this.debug);
@@ -247,6 +258,11 @@ export class Game {
     this.gfx.setQuality(this.quality);
     this.sky.setShadowQuality(this.quality.shadowMap, this.quality.shadowRange);
     this.chunks.setQuality(this.quality);
+    const q = this.quality;
+    this.localLights.setCount(q.localLights ?? 0, !!q.headlightShadows);
+    this.waterReflection.setScale(q.waterReflection || 0);
+    this.cityProbe.setEnabled(!!q.cityReflections);
+    this.contactShadows.enabled = !!q.contactShadows;
   }
 
   start() {
@@ -318,7 +334,17 @@ export class Game {
     this.landmarks.userData.animate(this.time);
     const spd = this.controller === this.freeCam ? this.freeCam.speed : this.cameraRig.speed || 0;
     this.chunks.update(this.camera.position, this.loading ? 40 : 5, spd);
-    if (!this.noRender) this.gfx.render(this.sky.exposure); // noRender: headless test runs
+    if (!this.noRender) {
+      this.localLights.update();
+      this.contactShadows.update();
+      // speed blur when driving / flying fast
+      const pv = this.player.vehicle, spd = pv ? (pv.type === 'plane' ? (pv.airspeed || pv.speed) : pv.speed) : 0;
+      this.gfx.grade.uniforms.uSpeed.value = damp(this.gfx.grade.uniforms.uSpeed.value, clamp((spd - 28) / 40, 0, 1), 3, realDt);
+      this.camera.updateMatrixWorld();
+      this.waterReflection.update();
+      this.cityProbe.update(realDt);
+      this.gfx.render(this.sky.exposure); // noRender: headless test runs skip all rendering
+    }
     if (!dtOverride) this.gfx.adapt(realDt);
     this.input.endFrame();
   }

@@ -9,12 +9,12 @@ export const RK = { road: 0, junction: 1, sidewalk: 2, concrete: 3, curb: 4 };
 export function createRoadMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, envMapIntensity: 0.5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   m.onBeforeCompile = (shader) => {
-    shader.uniforms.uWet = G.uWet; shader.uniforms.uTime = G.uTime; shader.uniforms.uOccMap = G.uOccMap; shader.uniforms.uOccRect = G.uOccRect;
+    shader.uniforms.uWet = G.uWet; shader.uniforms.uRainNow = G.uRain; shader.uniforms.uTime = G.uTime; shader.uniforms.uOccMap = G.uOccMap; shader.uniforms.uOccRect = G.uOccRect;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 ruv; attribute vec4 rinfo; attribute float rk; varying vec2 vRuv; varying vec4 vRinfo; varying float vRk; varying vec3 vWPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvRuv = ruv; vRinfo = rinfo; vRk = rk; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vRuv; varying vec4 vRinfo; varying float vRk; varying vec3 vWPos; uniform float uWet; uniform float uTime;\n${GLSL_NOISE}\n${GLSL_OCC}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vRuv; varying vec4 vRinfo; varying float vRk; varying vec3 vWPos; uniform float uWet; uniform float uTime; uniform float uRainNow;\n${GLSL_NOISE}\n${GLSL_OCC}`)
       .replace('#include <map_fragment>', `
         float kind = floor(vRk + 0.5);
         vec2 p = vWPos.xz;
@@ -92,9 +92,22 @@ export function createRoadMaterial() {
         diffuseColor.rgb = col;
         float rRough = rough;
       `)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = rRough;');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = rRough;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        // rain ripples: expanding rings on wet asphalt and paving
+        if (uRainNow > 0.01 && kind < 3.5 && fine > 0.0) {
+          vec2 rp = vWPos.xz * 1.7;
+          vec2 rid = floor(rp); vec2 rf = fract(rp) - 0.5;
+          float rr = hash12(rid);
+          float rt = fract(uTime * 0.9 + rr);
+          vec2 rc = rf - (vec2(hash12(rid + 1.3), hash12(rid + 2.7)) - 0.5) * 0.5;
+          float rd = length(rc);
+          float wave = sin((rd - rt * 0.45) * 46.0) * smoothstep(rt * 0.45 + 0.1, rt * 0.45, rd) * (1.0 - rt);
+          vec2 g2 = rc / max(rd, 1e-3) * wave * 0.45 * uRainNow * fine * (0.4 + puddle * 1.5);
+          normal = normalize(normal + (viewMatrix * vec4(g2.x, 0.0, g2.y, 0.0)).xyz);
+        }`);
   };
-  m.customProgramCacheKey = () => 'road-v2';
+  m.customProgramCacheKey = () => 'road-v3';
   return m;
 }
 

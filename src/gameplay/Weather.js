@@ -30,6 +30,9 @@ export class Weather {
     this.lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xb8c8dc, transparent: true, opacity: 0, depthWrite: false }));
     this.lines.frustumCulled = false; this.lines.renderOrder = 5;
     game.scene.add(this.lines);
+    // lightning lights the whole scene from the direction of the strike
+    this.bolt = new THREE.DirectionalLight(0xc8d6ff, 0);
+    game.scene.add(this.bolt, this.bolt.target);
   }
   get raining() { return this.rain > 0.2; }
   set(type, instant = false) {
@@ -53,6 +56,7 @@ export class Weather {
       this.boltT -= dt;
       if (this.boltT <= 0) {
         this.boltT = 6 + Math.random() * 14; this.flashT = 0.35;
+        const a = Math.random() * Math.PI * 2; this.boltDir = [Math.cos(a), 0.7 + Math.random() * 0.3, Math.sin(a)];
         const dist = 300 + Math.random() * 2000;
         setTimeout(() => g.audio?.sfx('explosion', { x: g.camera.position.x + dist * 0.02, y: g.camera.position.y, z: g.camera.position.z }), dist / 340 * 1000);
       }
@@ -60,13 +64,18 @@ export class Weather {
     if (this.flashT > 0) this.flashT -= dt;
     const flash = this.flashT > 0 ? (Math.sin(this.flashT * 60) > 0 ? 0.35 : 0.08) * (this.flashT / 0.35) : 0;
     g.gfx.grade.uniforms.uFlash.value = Math.max(g.gfx.grade.uniforms.uFlash.value * 0.8, flash);
-    g.gfx.grade.uniforms.uRain.value = this.rain;
+    g.gfx.grade.uniforms.uRain.value = g.player.vehicle && g.player.vehicle.type === 'car' ? this.rain * 0.6 : this.rain;
+    G.uRain.value = this.rain;
+    const c0 = g.camera.position, bd = this.boltDir || [0.3, 1, 0.2];
+    this.bolt.position.set(c0.x + bd[0] * 500, c0.y + bd[1] * 500, c0.z + bd[2] * 500); this.bolt.target.position.copy(c0); this.bolt.target.updateMatrixWorld();
+    this.bolt.intensity = flash * 14;
     // rain streaks follow the camera; indoors/under water hide them
     const cam = g.camera.position;
     const vis = this.rain > 0.02 && cam.y > -0.5 && cam.y < 400;
     this.lines.visible = vis;
     if (!vis) return;
     this.lines.material.opacity = clamp(this.rain * 0.55, 0, 0.55);
+    this.lines.material.color.setRGB(0.72, 0.78, 0.86).multiplyScalar(1 - G.uNight.value * 0.6); // streaks catch less light at night
     const n = Math.floor(N * this.rain), p = this.attr.array, d = this.drops;
     const fall = 26 * dt, wx = this.wind * 4, len = 0.9;
     for (let i = 0; i < n; i++) {

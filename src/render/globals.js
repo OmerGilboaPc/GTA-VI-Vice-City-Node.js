@@ -6,6 +6,7 @@ export const G = {
   uNight: { value: 0 },          // 0 = full day, 1 = full night
   uDusk: { value: 0 },           // golden hour / dusk strength
   uWet: { value: 0 },            // road wetness from rain
+  uRain: { value: 0 },           // rain falling right now (ripples)
   uSunDir: { value: new THREE.Vector3(0.3, 0.8, 0.2).normalize() },
   uSunColor: { value: new THREE.Color(1, 1, 1) },
   uLitFrac: { value: 0.1 },      // fraction of lit windows

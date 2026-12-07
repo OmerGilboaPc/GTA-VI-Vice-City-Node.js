@@ -108,7 +108,7 @@ export class Sky {
 
     this.sun = new THREE.DirectionalLight(0xffffff, 3);
     this.sun.castShadow = true;
-    this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.6;
+    this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.3;
     scene.add(this.sun); scene.add(this.sun.target);
     this.hemi = new THREE.HemisphereLight(0x9cc4ee, 0x7a7058, 0.7);
     scene.add(this.hemi);
@@ -198,7 +198,8 @@ export class Sky {
     G.uCamPos.value.copy(saved);
     if (this.envRT) this.envRT.dispose();
     this.envRT = rt;
-    this.scene.environment = rt.texture;
+    this.skyEnv = rt.texture;
+    this.scene.environment = this.cityEnv || rt.texture; // CityProbe supplies a city capture when enabled
     this.scene.environmentIntensity = lerp(0.42, 0.3, G.uNight.value);
   }
 }
