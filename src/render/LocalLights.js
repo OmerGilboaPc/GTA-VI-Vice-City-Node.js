@@ -42,7 +42,8 @@ export class LocalLights {
     const lp = world.P.lights;
     for (let i = 0; i < lp.length; i += 5) {
       const hd = lp[i + 3], tall = lp[i + 4] ? 8 : 9, base = lp[i + 1] + (lp[i + 4] ? 0.95 : 0.15);
-      add(lp[i] + Math.sin(hd) * 2.4, base + tall - 0.6, lp[i + 2] + Math.cos(hd) * 2.4, LAMP, 1, 24, 'lamp');
+      // placed well under the lamp head so the housing itself is not flooded with light
+      add(lp[i] + Math.sin(hd) * 2.4, base + tall - 2.2, lp[i + 2] + Math.cos(hd) * 2.4, LAMP, 0.6, 22, 'lamp');
     }
     for (const b of world.L.buildings) {
       if (b.shape !== 'deco' || b.neon == null) continue;
@@ -124,7 +125,7 @@ export class LocalLights {
       l.distance = s.range;
       // fade out with distance so lights never pop when they enter or leave the pool
       const fade = smoothstep(R, R * 0.6, sc) * (i > n - 3 && n === this.count ? 0.5 : 1);
-      l.intensity = s.power * 160 * (s.always ? 1 : dark) * fade * this.intensity;
+      l.intensity = s.power * 110 * (s.always ? 1 : dark) * fade * this.intensity;
     }
   }
 }
