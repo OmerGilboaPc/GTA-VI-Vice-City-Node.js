@@ -5,6 +5,7 @@ import { Sky } from './render/Sky.js';
 import { Water } from './render/Water.js';
 import { G } from './render/globals.js';
 import { WorldData } from './world/WorldData.js';
+import { buildOcclusionMap } from './render/occlusionMap.js';
 import { ModelLibrary } from './world/models/ModelLibrary.js';
 import { ChunkManager } from './world/ChunkManager.js';
 import { buildLandmarks, buildLampPoints } from './world/Props.js';
@@ -55,6 +56,7 @@ export class Game {
     const step = async (p, label) => { onProgress?.(p, label); await new Promise((r) => setTimeout(r, 0)); };
     await step(0.02, 'Shaping the coastline');
     this.world = new WorldData();
+    buildOcclusionMap(this.world.L.buildings);
     await step(0.3, 'Pouring concrete');
 
     this.gfx = new Renderer(this.container, this.quality);

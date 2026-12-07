@@ -147,7 +147,7 @@ vec3 fD = vec3(0.8); float fR = 0.85; float fM = 0.0; vec3 fE = vec3(0.0);
     // average for distant views
     vec3 avgD = mix(wallC, glassD, cover);
     float avgLit = uLitFrac * mix(0.7, 1.3, hash12(floor(g / vec2(6.0, 3.0)) + seed));
-    vec3 avgE = cover * (vec3(0.03) * (1.0 - uNight) + avgLit * vec3(1.0, 0.82, 0.6) * (0.15 + 1.0 * uNight)) * 0.55;
+    vec3 avgE = cover * (vec3(0.03) * (1.0 - uNight) + avgLit * vec3(1.0, 0.82, 0.6) * (0.15 + 1.0 * uNight)) * 0.32;
 
     vec3 dD = mix(wallC, glassD, win);
     vec3 dE = glassE * win;

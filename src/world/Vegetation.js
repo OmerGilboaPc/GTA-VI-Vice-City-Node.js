@@ -15,20 +15,21 @@ function makeAtlas() {
   for (let i = 0; i < 70; i++) {
     const v = i / 70, len = 230 * Math.sin(Math.min(1, v * 1.1) * Math.PI * 0.95 + 0.1) * (0.85 + rng.next() * 0.15);
     const y0 = 256 - v * 256;
-    const shade = 60 + rng.next() * 50;
-    g.strokeStyle = `rgb(${shade * 0.55 | 0},${(shade + 70) | 0},${shade * 0.35 | 0})`;
+    const shade = 60 + rng.next() * 55;
+    const dry = rng.next() < 0.08; // a few sun-bleached leaflets
+    g.strokeStyle = dry ? `rgb(${shade + 70 | 0},${shade + 55 | 0},${shade * 0.5 | 0})` : `rgb(${shade * 0.66 + 12 | 0},${shade * 0.92 + 38 | 0},${shade * 0.34 + 6 | 0})`;
     g.lineWidth = 3 + rng.next() * 2;
     g.beginPath(); g.moveTo(0, y0); g.quadraticCurveTo(len * 0.5, y0 - 8, len, y0 - 22 - rng.next() * 10); g.stroke();
   }
-  g.strokeStyle = '#7a8a3a'; g.lineWidth = 5; g.beginPath(); g.moveTo(1, 0); g.lineTo(1, 256); g.stroke();
+  g.strokeStyle = '#8a8a4a'; g.lineWidth = 5; g.beginPath(); g.moveTo(1, 0); g.lineTo(1, 256); g.stroke();
   g.restore();
   // 2) broadleaf cluster
   g.save(); g.beginPath(); g.rect(256, 0, 256, 256); g.clip();
   for (let i = 0; i < 260; i++) {
     const a = rng.next() * Math.PI * 2, r = Math.sqrt(rng.next()) * 110;
     const x = 384 + Math.cos(a) * r, y = 128 + Math.sin(a) * r;
-    const sh = 40 + rng.next() * 70;
-    g.fillStyle = `rgb(${sh * 0.5 | 0},${(sh + 50) | 0},${sh * 0.3 | 0})`;
+    const sh = 40 + rng.next() * 75;
+    g.fillStyle = `rgb(${sh * 0.62 + 8 | 0},${sh * 0.95 + 30 | 0},${sh * 0.36 + 6 | 0})`;
     g.beginPath(); g.ellipse(x, y, 9 + rng.next() * 6, 4 + rng.next() * 3, rng.next() * Math.PI, 0, Math.PI * 2); g.fill();
   }
   g.restore();
@@ -180,8 +181,18 @@ export class Vegetation {
           transformed.x += sway * (sin(uTime * 1.6 + ph) * 0.22 + sin(uTime * 3.7 + ph * 2.0) * 0.06) * gust;
           transformed.z += sway * (cos(uTime * 1.3 + ph) * 0.16) * gust;
           transformed.y -= sway * 0.03 * sin(uTime * 2.0 + ph);`);
+      shader.uniforms.uSunDir = G.uSunDir; shader.uniforms.uSunColor = G.uSunColor; shader.uniforms.uNight = G.uNight;
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform vec3 uSunDir; uniform vec3 uSunColor; uniform float uNight;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          // leaves glow a little when the sun shines through them (view looking towards the sun)
+          vec3 vdir = normalize(vViewPosition);
+          vec3 sunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+          float through = pow(max(dot(-vdir, sunV), 0.0), 3.0);
+          float leafy = step(diffuseColor.g, diffuseColor.r * 1.05) < 0.5 ? 1.0 : 0.0;
+          totalEmissiveRadiance += diffuseColor.rgb * uSunColor * through * leafy * 0.55 * (1.0 - uNight);`);
     };
-    m.customProgramCacheKey = () => 'veg-v1';
+    m.customProgramCacheKey = () => 'veg-v2';
     this.material = m;
     // depth material with alpha test so shadows have leaf holes
     this.depthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: this.atlas, alphaTest: 0.45 });

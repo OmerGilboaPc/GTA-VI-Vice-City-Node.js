@@ -13,7 +13,7 @@ import { G } from './globals.js';
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null }, uNight: G.uNight, uDusk: G.uDusk, uTime: G.uTime,
-    uVignette: { value: 0.32 }, uSat: { value: 1.12 }, uFlash: { value: 0 }, uDamage: { value: 0 }, uWasted: { value: 0 },
+    uVignette: { value: 0.22 }, uSat: { value: 1.03 }, uFlash: { value: 0 }, uDamage: { value: 0 }, uWasted: { value: 0 },
     uRain: { value: 0 },
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
@@ -27,7 +27,7 @@ const GradeShader = {
       vec3 col = c.rgb;
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       // saturation (a touch more at dusk for the neon/pastel look)
-      col = mix(vec3(l), col, uSat + uDusk * 0.12 - uWasted * 1.0);
+      col = mix(vec3(l), col, uSat + uDusk * 0.06 - uWasted * 1.0);
       // split toning: magenta-ish highlights at dusk, teal shadows at night
       vec3 shadowTint = mix(vec3(1.0), vec3(0.86, 0.95, 1.12), uNight * 0.7 + uDusk * 0.3);
       vec3 highTint = mix(vec3(1.0), vec3(1.08, 0.96, 1.04), uDusk);
@@ -52,7 +52,7 @@ export class Renderer {
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
     r.info.autoReset = false;
-    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMapping = THREE.NeutralToneMapping; // keeps pastel and neon hues true
     r.toneMappingExposure = 1.0;
     r.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(r.domElement);

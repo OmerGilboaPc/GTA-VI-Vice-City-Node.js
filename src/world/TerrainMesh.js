@@ -4,22 +4,23 @@ import { WORLD } from './gen/layout.js';
 import { GROUND } from './gen/terrain.js';
 import { G } from '../render/globals.js';
 import { GLSL_NOISE } from '../render/shaderLib.js';
+import { GLSL_OCC } from '../render/occlusionMap.js';
 
 export function createTerrainMaterial() {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0, envMapIntensity: 0.5 });
   m.onBeforeCompile = (shader) => {
-    shader.uniforms.uWet = G.uWet; shader.uniforms.uTime = G.uTime;
+    shader.uniforms.uWet = G.uWet; shader.uniforms.uTime = G.uTime; shader.uniforms.uOccMap = G.uOccMap; shader.uniforms.uOccRect = G.uOccRect;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 tw; varying vec4 vTw; varying vec3 vWPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvTw = tw; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec4 vTw; varying vec3 vWPos; uniform float uWet; uniform float uTime;\n${GLSL_NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec4 vTw; varying vec3 vWPos; uniform float uWet; uniform float uTime;\n${GLSL_NOISE}\n${GLSL_OCC}`)
       .replace('#include <map_fragment>', `
         vec2 p = vWPos.xz;
         float n1 = fbm2(p * 0.08), n2 = vnoise(p * 0.9), n3 = vnoise(p * 4.0), big = fbm2(p * 0.006);
         float camD = length(vWPos - cameraPosition);
         float fineFade = 1.0 - smoothstep(80.0, 400.0, camD);
-        vec3 grass = mix(vec3(0.17, 0.33, 0.07), vec3(0.33, 0.47, 0.13), n1);
+        vec3 grass = mix(vec3(0.19, 0.31, 0.09), vec3(0.34, 0.44, 0.16), n1);
         grass = mix(grass, vec3(0.42, 0.43, 0.18), smoothstep(0.55, 0.8, big) * 0.6);
         grass *= 0.85 + (n2 * 0.2 + n3 * 0.1) * fineFade;
         float h = vWPos.y;
@@ -39,6 +40,7 @@ export function createTerrainMaterial() {
         vec3 dry = mix(vec3(0.52, 0.50, 0.28), vec3(0.64, 0.58, 0.34), n1) * (0.85 + n2 * 0.2);
         float wg = clamp(1.0 - vTw.x - vTw.y - vTw.z - vTw.w, 0.0, 1.0);
         vec3 col = grass * wg + sand * vTw.x + pave * vTw.y + mud * vTw.z + dry * vTw.w;
+        col *= 1.0 - worldOcc(vWPos) * 0.5;
         diffuseColor.rgb = col;
         float tRough = mix(0.95, 0.85, vTw.y);
         tRough = mix(tRough, 0.45, wetSand * vTw.x);
@@ -46,7 +48,7 @@ export function createTerrainMaterial() {
       `)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = tRough;');
   };
-  m.customProgramCacheKey = () => 'terrain-v1';
+  m.customProgramCacheKey = () => 'terrain-v2';
   return m;
 }
 

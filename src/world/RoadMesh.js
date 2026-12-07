@@ -2,18 +2,19 @@
 import * as THREE from 'three';
 import { G } from '../render/globals.js';
 import { GLSL_NOISE } from '../render/shaderLib.js';
+import { GLSL_OCC } from '../render/occlusionMap.js';
 
 export const RK = { road: 0, junction: 1, sidewalk: 2, concrete: 3, curb: 4 };
 
 export function createRoadMaterial() {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, envMapIntensity: 0.5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   m.onBeforeCompile = (shader) => {
-    shader.uniforms.uWet = G.uWet; shader.uniforms.uTime = G.uTime;
+    shader.uniforms.uWet = G.uWet; shader.uniforms.uTime = G.uTime; shader.uniforms.uOccMap = G.uOccMap; shader.uniforms.uOccRect = G.uOccRect;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 ruv; attribute vec4 rinfo; attribute float rk; varying vec2 vRuv; varying vec4 vRinfo; varying float vRk; varying vec3 vWPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvRuv = ruv; vRinfo = rinfo; vRk = rk; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vRuv; varying vec4 vRinfo; varying float vRk; varying vec3 vWPos; uniform float uWet; uniform float uTime;\n${GLSL_NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vRuv; varying vec4 vRinfo; varying float vRk; varying vec3 vWPos; uniform float uWet; uniform float uTime;\n${GLSL_NOISE}\n${GLSL_OCC}`)
       .replace('#include <map_fragment>', `
         float kind = floor(vRk + 0.5);
         vec2 p = vWPos.xz;
@@ -23,11 +24,17 @@ export function createRoadMaterial() {
         vec3 col; float rough = 0.9; float paint = 0.0;
         float puddle = smoothstep(0.55, 0.7, fbm2(p * 0.07)) * uWet;
         if (kind < 1.5) {
-          vec3 asphalt = mix(vec3(0.075, 0.075, 0.08), vec3(0.13, 0.13, 0.135), n1);
-          asphalt *= 0.88 + (n2 * 0.15 + n3 * 0.12) * fine;
+          vec3 asphalt = mix(vec3(0.085, 0.083, 0.08), vec3(0.15, 0.146, 0.14), n1);
+          // aggregate: fine speckle of lighter stones, fading out with distance
+          float agg = step(0.82, hash12(floor(p * 22.0))) * 0.35 + hash12(floor(p * 9.0)) * 0.12;
+          asphalt *= 0.9 + (n2 * 0.12 + n3 * 0.08 + agg) * fine;
           float patchy = smoothstep(0.62, 0.66, vnoise(p * 0.11 + 7.0));
-          asphalt = mix(asphalt, asphalt * 0.7, patchy * 0.6);
-          float crack = smoothstep(0.03, 0.0, abs(vnoise(p * 0.7) - 0.5)) * fine * 0.5;
+          asphalt = mix(asphalt, asphalt * 0.72, patchy * 0.5);
+          // tyre tracks: slightly darker, smoother bands in each lane
+          float lanePos = fract(abs(vRuv.x) / 3.4);
+          float tracks = smoothstep(0.12, 0.0, abs(lanePos - 0.3)) + smoothstep(0.12, 0.0, abs(lanePos - 0.75));
+          asphalt *= 1.0 - tracks * 0.12 * step(kind, 0.5);
+          float crack = smoothstep(0.012, 0.0, abs(vnoise(p * 1.6 + 3.0) - 0.5)) * fine * 0.35 * patchy;
           asphalt *= 1.0 - crack;
           col = asphalt;
           if (kind < 0.5) {
@@ -69,8 +76,10 @@ export function createRoadMaterial() {
           vec2 tl = vec2(vRuv.x, vRuv.y) / vec2(1.5, 1.5);
           vec2 tf = abs(fract(tl) - 0.5);
           float joint = smoothstep(0.46, 0.5, max(tf.x, tf.y)) * fine;
-          col = mix(vec3(0.47, 0.46, 0.44), vec3(0.57, 0.56, 0.53), n1) * (1.0 - joint * 0.3) * (0.92 + n2 * 0.1);
-          if (kind > 3.5) col = vec3(0.64, 0.63, 0.6) * (0.9 + n2 * 0.1);
+          float tileH = hash12(floor(tl));
+          col = mix(vec3(0.52, 0.49, 0.45), vec3(0.62, 0.59, 0.54), n1) * (0.94 + tileH * 0.1);
+          col *= (1.0 - joint * 0.35) * (0.93 + n2 * 0.08 + n3 * 0.04 * fine);
+          if (kind > 3.5) col = vec3(0.7, 0.69, 0.66) * (0.9 + n2 * 0.1);
           col = mix(col, col * 0.62, uWet);
           rough = mix(0.85, 0.3, uWet);
         } else {
@@ -79,12 +88,13 @@ export function createRoadMaterial() {
           col *= 1.0 - stain * 0.2;
           rough = 0.85;
         }
+        col *= 1.0 - worldOcc(vWPos) * 0.45 * (1.0 - smoothstep(6.0, 14.0, vWPos.y));
         diffuseColor.rgb = col;
         float rRough = rough;
       `)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = rRough;');
   };
-  m.customProgramCacheKey = () => 'road-v1';
+  m.customProgramCacheKey = () => 'road-v2';
   return m;
 }
 

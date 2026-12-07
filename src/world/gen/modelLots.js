@@ -15,7 +15,7 @@ const RULES = {
   design: { shapes: ['box', 'rounded', 'deco'], p: 0.6, minH: 28, tags: ['midrise', 'office'] },
 };
 // hard caps so landmarks stay special
-const MAX = { sail_hotel: 1, twin_glass: 2, helix_tower: 3, mz_steeple: 4, deco_spire: 4, twin_bridge: 4, glass_atrium: 5 };
+const MAX = { sail_hotel: 1, twin_glass: 2, helix_tower: 3, mz_steeple: 4, deco_spire: 4, twin_bridge: 4, glass_atrium: 5, office_block: 32, classic_block: 32, stripe_tower: 50 };
 const MARGIN = 0.94; // keep a little lot border
 
 export const MODEL_IDS = MODELS.map((m) => m.id);
