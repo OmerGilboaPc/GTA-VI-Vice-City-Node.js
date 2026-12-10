@@ -11,6 +11,14 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { G } from './globals.js';
 import { AtmospherePass } from './AtmospherePass.js';
 
+// Keep every lit material's HDR output finite. The scene renders into half-float targets
+// (max ~65504): a mirror-like glint under a nearby point light can exceed that and become Inf,
+// which the reflection probe and the bloom blur would then spread across the whole screen.
+THREE.ShaderChunk.opaque_fragment = THREE.ShaderChunk.opaque_fragment.replace(
+  'gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
+  'outgoingLight = clamp( outgoingLight, vec3( 0.0 ), vec3( 2000.0 ) );\nif ( any( isnan( outgoingLight ) ) ) outgoingLight = vec3( 0.0 );\ngl_FragColor = vec4( outgoingLight, diffuseColor.a );',
+);
+
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null }, uNight: G.uNight, uDusk: G.uDusk, uTime: G.uTime,
@@ -139,11 +147,34 @@ export class Renderer {
     this._composerReady = true;
   }
 
+  // Screen-space ambient occlusion (N8AO, loaded on demand). It renders the scene itself, so it
+  // replaces the plain render pass while it is on; the atmosphere pass reads its depth buffer.
+  async setAO(on) {
+    if (on && !this.n8ao) {
+      const { N8AOPass } = await import('n8ao');
+      const s = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+      const p = new N8AOPass(this.scene, this.camera, Math.max(1, s.x), Math.max(1, s.y));
+      Object.assign(p.configuration, { aoRadius: 3.0, distanceFalloff: 1.2, intensity: 2.6, halfRes: true, gammaCorrection: false, aoSamples: 16, denoiseSamples: 8, denoiseRadius: 12, screenSpaceRadius: false });
+      p.configuration.color.set(0, 0, 0);
+      this.n8ao = p;
+      this.composer.insertPass(p, 0);
+      this.resize();
+    }
+    if (this.n8ao) {
+      this.n8ao.enabled = on;
+      this.renderPass.enabled = !on;
+      this.atmosphere.depthSource = on ? () => this.n8ao.beautyRenderTarget.depthTexture : null;
+    }
+    this.aoOn = on;
+  }
+
   // rebuild the post chain (MSAA sample count changes need a new render target)
   rebuildComposer() {
     const keep = { bloom: this.bloom && { e: this.bloom.enabled, s: this.bloom.strength, t: this.bloom.threshold, r: this.bloom.radius }, grade: this.grade && Object.fromEntries(Object.entries(this.grade.uniforms).map(([k, v]) => [k, v.value])) };
     this.composer.renderTarget1.dispose(); this.composer.renderTarget2.dispose();
+    this.n8ao?.dispose?.(); this.n8ao = null;
     this.buildComposer();
+    if (this.aoOn) this.setAO(true);
     if (keep.bloom) Object.assign(this.bloom, { enabled: keep.bloom.e, strength: keep.bloom.s, threshold: keep.bloom.t, radius: keep.bloom.r });
     if (keep.grade) for (const [k, v] of Object.entries(keep.grade)) if (k !== 'tDiffuse' && this.grade.uniforms[k] && typeof v !== 'object') this.grade.uniforms[k].value = v;
     this.resize();

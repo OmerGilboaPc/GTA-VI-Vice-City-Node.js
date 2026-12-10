@@ -14,16 +14,26 @@ export class GeoBuilder {
     this.cur = { floorH: 3.5, spacing: 3, style: 0, seed: 0, gfH: 0, top: 50, extra: 0, wall: [1, 1, 1], glass: [0.3, 0.4, 0.5], emis: [1, 0.3, 0.6], mat: [255, 255] };
   }
   get vcount() { return this.pos.length / 3; }
-  setParams(p) { Object.assign(this.cur, p); }
+  setParams(p) { Object.assign(this.cur, p); this._pk = null; }
+
+  // per-vertex attribute bytes only change with setParams: pack them once
+  packed() {
+    const c = this.cur;
+    return (this._pk = {
+      fp: [Math.min(255, Math.round(c.floorH * 40)), Math.min(255, Math.round(c.spacing * 40)), c.style, c.seed & 255],
+      gf: Math.min(255, Math.round(c.gfH * 20)), top: Math.min(255, Math.round(c.top)),
+      w: c.wall.map((v) => v * 255), g: c.glass.map((v) => v * 255), e: c.emis.map((v) => v * 255),
+    });
+  }
 
   vertex(x, y, z, nx, ny, nz, u, v, part) {
-    const c = this.cur;
+    const c = this.cur, k = this._pk || this.packed();
     this.pos.push(x, y, z); this.nor.push(nx, ny, nz); this.fuv.push(u, v);
-    this.fparam.push(Math.min(255, Math.round(c.floorH * 40)), Math.min(255, Math.round(c.spacing * 40)), c.style, c.seed & 255);
-    this.fmisc.push(part, Math.min(255, Math.round(c.gfH * 20)), Math.min(255, Math.round(c.top)), c.extra);
-    this.wall.push(c.wall[0] * 255, c.wall[1] * 255, c.wall[2] * 255, 255);
-    this.glass.push(c.glass[0] * 255, c.glass[1] * 255, c.glass[2] * 255, 255);
-    this.emis.push(c.emis[0] * 255, c.emis[1] * 255, c.emis[2] * 255, 255);
+    this.fparam.push(k.fp[0], k.fp[1], k.fp[2], k.fp[3]);
+    this.fmisc.push(part, k.gf, k.top, c.extra);
+    this.wall.push(k.w[0], k.w[1], k.w[2], 255);
+    this.glass.push(k.g[0], k.g[1], k.g[2], 255);
+    this.emis.push(k.e[0], k.e[1], k.e[2], 255);
     this.mat.push(c.mat[0], c.mat[1]);
     this.span.push(this._span[0], this._span[1]);
     return this.vcount - 1;
@@ -84,7 +94,7 @@ export class GeoBuilder {
       if (align) { const pad = (L - Math.floor(L / sp) * sp) / 2; uA = -pad; uB = L - pad; this._span = [uA, uB]; }
       else this._span = [-1e5, 1e5];
       acc += L;
-      if (this.edges && facade) this.edges.push({ ax: A[0], az: A[1], bx: B[0], bz: B[1], nx: en[i][0], nz: en[i][1], uA, uB, y0, y1, vBase, L, p: { ...this.cur } });
+      if (this.edges && facade) this.edges.push({ ax: A[0], az: A[1], bx: B[0], bz: B[1], nx: en[i][0], nz: en[i][1], uA, uB, y0, y1, vBase, L, aligned: align, p: { ...this.cur } });
       const i0 = this.vertex(A[0], y0, A[1], nA[0], 0, nA[1], uA, vBase, part);
       const i1 = this.vertex(B[0], y0, B[1], nB[0], 0, nB[1], uB, vBase, part);
       const i2 = this.vertex(B[0], y1, B[1], nB[0], 0, nB[1], uB, vBase + y1 - y0, part);
@@ -118,6 +128,22 @@ export class GeoBuilder {
     this.walls(loop, y0, y0 + h, part, { convex: true });
     this.cap(loop, y0 + h, true, topPart);
     this.cap(loop, y0, false, part);
+  }
+
+  // Fast oriented box (no triangulation): centre (cx, y0 = bottom, cz), size w (local x) × h × d
+  // (local z), rotated by rot about y. noBack skips the -z face (pieces mounted on a wall),
+  // noBottom the underside. UVs are metres along each face.
+  obox(cx, y0, cz, w, h, d, part, rot = 0, noBack = false, noBottom = false) {
+    const c = Math.cos(rot), s = Math.sin(rot), hw = w / 2, hd = d / 2, y1 = y0 + h;
+    const P = (lx, lz, y) => [cx + lx * c - lz * s, y, cz + lx * s + lz * c];
+    const N = (lx, lz) => [lx * c - lz * s, 0, lx * s + lz * c];
+    const face = (a, b, cc, dd, n, uw, uh) => this.quad(a, b, cc, dd, n, [0, 0, uw, 0, uw, uh, 0, uh], part);
+    face(P(-hw, hd, y0), P(hw, hd, y0), P(hw, hd, y1), P(-hw, hd, y1), N(0, 1), w, h);           // front (+z)
+    if (!noBack) face(P(hw, -hd, y0), P(-hw, -hd, y0), P(-hw, -hd, y1), P(hw, -hd, y1), N(0, -1), w, h);
+    face(P(hw, hd, y0), P(hw, -hd, y0), P(hw, -hd, y1), P(hw, hd, y1), N(1, 0), d, h);
+    face(P(-hw, -hd, y0), P(-hw, hd, y0), P(-hw, hd, y1), P(-hw, -hd, y1), N(-1, 0), d, h);
+    face(P(-hw, hd, y1), P(hw, hd, y1), P(hw, -hd, y1), P(-hw, -hd, y1), [0, 1, 0], w, d);
+    if (!noBottom) face(P(-hw, -hd, y0), P(hw, -hd, y0), P(hw, hd, y0), P(-hw, hd, y0), [0, -1, 0], w, d);
   }
 
   // Sloped quad roof etc: arbitrary polygon face with given normal

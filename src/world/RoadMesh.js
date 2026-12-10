@@ -1,4 +1,5 @@
 // Road ribbons with procedural markings, intersections, sidewalks, bridge decks, barriers and pillars.
+import { GLSL_GROUND, GROUND_LAYERS, attachGroundUniforms } from '../render/materials/groundDetail.js';
 import * as THREE from 'three';
 import { G } from '../render/globals.js';
 import { GLSL_NOISE } from '../render/shaderLib.js';
@@ -9,12 +10,13 @@ export const RK = { road: 0, junction: 1, sidewalk: 2, concrete: 3, curb: 4 };
 export function createRoadMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, envMapIntensity: 0.5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   m.onBeforeCompile = (shader) => {
+    attachGroundUniforms(shader);
     shader.uniforms.uWet = G.uWet; shader.uniforms.uRainNow = G.uRain; shader.uniforms.uTime = G.uTime; shader.uniforms.uOccMap = G.uOccMap; shader.uniforms.uOccRect = G.uOccRect;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 ruv; attribute vec4 rinfo; attribute float rk; varying vec2 vRuv; varying vec4 vRinfo; varying float vRk; varying vec3 vWPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvRuv = ruv; vRinfo = rinfo; vRk = rk; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vRuv; varying vec4 vRinfo; varying float vRk; varying vec3 vWPos; uniform float uWet; uniform float uTime; uniform float uRainNow;\n${GLSL_NOISE}\n${GLSL_OCC}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vRuv; varying vec4 vRinfo; varying float vRk; varying vec3 vWPos; uniform float uWet; uniform float uTime; uniform float uRainNow;\n${GLSL_NOISE}\n${GLSL_OCC}\n${GLSL_GROUND}`)
       .replace('#include <map_fragment>', `
         float kind = floor(vRk + 0.5);
         vec2 p = vWPos.xz;
@@ -88,12 +90,21 @@ export function createRoadMaterial() {
           col *= 1.0 - stain * 0.2;
           rough = 0.85;
         }
+        // photo-scanned asphalt / pavement detail near the camera (not on painted markings)
+        vec2 rN = vec2(0.0);
+        float rfade = uMatOn * (1.0 - smoothstep(100.0, 450.0, camD));
+        if (rfade > 0.001 && kind < 4.5 && kind != 3.0) {
+          vec2 nn; vec3 r = groundDetail(kind < 1.5 ? ${GROUND_LAYERS.asphalt}.0 : ${GROUND_LAYERS.pavement}.0, p, nn);
+          col *= mix(vec3(1.0), vec3(dot(r, vec3(0.333))), (kind < 1.5 ? 0.85 : 0.6) * rfade * (1.0 - paint));
+          rN = nn * rfade * (1.0 - paint) * (1.0 - uWet * 0.5);
+        }
         col *= 1.0 - worldOcc(vWPos) * 0.45 * (1.0 - smoothstep(6.0, 14.0, vWPos.y));
         diffuseColor.rgb = col;
         float rRough = rough;
       `)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = rRough;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = normalize(normal + (viewMatrix * vec4(rN.x, 0.0, rN.y, 0.0)).xyz * uNormalStr * 0.7);
         // rain ripples: expanding rings on wet asphalt and paving
         if (uRainNow > 0.01 && kind < 3.5 && fine > 0.0) {
           vec2 rp = vWPos.xz * 1.7;
@@ -107,7 +118,7 @@ export function createRoadMaterial() {
           normal = normalize(normal + (viewMatrix * vec4(g2.x, 0.0, g2.y, 0.0)).xyz);
         }`);
   };
-  m.customProgramCacheKey = () => 'road-v3';
+  m.customProgramCacheKey = () => 'road-v4';
   return m;
 }
 

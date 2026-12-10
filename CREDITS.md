@@ -2,6 +2,31 @@
 
 PARADISE LOST is an original game. The terrain, roads, procedural buildings, vehicles, people, music and sound effects are generated in code.
 
+## Surface materials
+
+The photo-scanned PBR materials in `public/materials/` (albedo, normal and AO/roughness/metal maps) come from [Poly Haven](https://polyhaven.com) and are licensed [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (public domain). No credit is required; we credit them gladly. `tools/fetch-materials.mjs` downloads them and converts them to 1024 px WebP.
+
+| Material | Authors | Source | Used as |
+|---|---|---|---|
+| White Stucco | Amal Kumar | https://polyhaven.com/a/white_stucco | `stucco` — Smooth white stucco (Deco, MiMo, houses; tinted pastel) |
+| White Stucco 02 | Dimitrios Savva | https://polyhaven.com/a/white_stucco_02 | `stucco2` — Textured stucco (midrise, older buildings) |
+| Painted Plaster Wall | Amal Kumar | https://polyhaven.com/a/painted_plaster_wall | `plaster` — Painted render (towers, condos) |
+| Concrete Wall 008 | Dario Barresi, Charlotte Baglioni | https://polyhaven.com/a/concrete_wall_008 | `concrete` — Exposed formwork concrete (towers, garages) |
+| Concrete Tile Facade | Charlotte Baglioni | https://polyhaven.com/a/concrete_tile_facade | `panel` — Dark rainscreen panels (modern facades, spandrels) |
+| Red Brick | Rob Tuytel | https://polyhaven.com/a/red_brick | `brick` — Red brick (Eastside, industrial) |
+| Terrazzo Tiles | Amal Kumar | https://polyhaven.com/a/terrazzo_tiles | `terrazzo` — Terrazzo (Deco bases, plazas) |
+| Corrugated Iron 02 | Jenelle van Heerden, Sergej Majboroda | https://polyhaven.com/a/corrugated_iron_02 | `corrugated` — Corrugated metal (warehouses, sheds) |
+| Clay Roof Tiles 02 | Amal Kumar | https://polyhaven.com/a/clay_roof_tiles_02 | `rooftile` — Clay barrel roof tiles (houses) |
+| Roof 09 | Rob Tuytel | https://polyhaven.com/a/roof_09 | `rooftile2` — Weathered roof tiles (older houses) |
+| Concrete Floor Worn 001 | Dimitrios Savva, Rico Cilliers | https://polyhaven.com/a/concrete_floor_worn_001 | `roofflat` — Flat roofs |
+| Clean Asphalt | Dimitrios Savva | https://polyhaven.com/a/clean_asphalt | `asphalt` — Asphalt (roads) |
+| Concrete Pavement | Charlotte Baglioni | https://polyhaven.com/a/concrete_pavement | `pavement` — Concrete sidewalk slabs |
+| Grass Ground | Charlotte Baglioni | https://polyhaven.com/a/grass_ground | `grass` — Grass |
+| Coast Sand 03 | Rob Tuytel | https://polyhaven.com/a/coast_sand_03 | `sand` — Beach sand |
+| Wood Floor Deck | Dimitrios Savva | https://polyhaven.com/a/wood_floor_deck | `wood` — Wood decking (docks, decks) |
+
+Screen-space ambient occlusion uses [N8AO](https://github.com/N8python/n8ao) by N8python (ISC licence).
+
 ## Building models
 
 The modelled buildings in `public/models/` are derived from these works. All are licensed under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). They were converted by `tools/optimize-models.mjs`: transforms baked, re-scaled to metres, meshes merged and simplified, normal and metal-roughness maps removed, textures resized to 512 px WebP. They are tinted and lit by the game's own shader.

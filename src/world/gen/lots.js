@@ -113,7 +113,7 @@ export function generateLots(T, R) {
   function warehouse(rng, x, z, w, d, district) {
     return {
       shape: 'warehouse', x, z, w, d, rot: 0, h: rng.float(7, 13), floorH: 4.5, facade: FACADE.warehouse,
-      wall: rng.pick([[0.72, 0.72, 0.70], [0.60, 0.64, 0.68], [0.78, 0.74, 0.66], [0.55, 0.58, 0.55], [0.82, 0.82, 0.80]]),
+      wall: rng.pick([[0.84, 0.84, 0.82], [0.74, 0.79, 0.84], [0.88, 0.84, 0.76], [0.72, 0.77, 0.72], [0.92, 0.92, 0.90]]),
       glass: [0.3, 0.35, 0.4], trim: [0.4, 0.4, 0.42], neon: null, roof: 'saw', seed: rng.int(0, 1e6), district, podiumH: 0, crown: 'none',
     };
   }

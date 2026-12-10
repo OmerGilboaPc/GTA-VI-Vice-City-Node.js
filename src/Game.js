@@ -106,6 +106,7 @@ export class Game {
     this.water.attachReflection(this.waterReflection);
     this.cityProbe = new CityProbe(this);
     this.contactShadows = new ContactShadows(this);
+    if (this.quality.ao) await this.gfx.setAO(true);
 
     // actors & vehicles
     this.nav = new RoadNav(this.world);
@@ -286,6 +287,7 @@ export class Game {
     this.waterReflection.setScale(q.waterReflection || 0);
     this.cityProbe.setEnabled(!!q.cityReflections);
     this.contactShadows.enabled = !!q.contactShadows;
+    this.gfx.setAO(!!q.ao);
   }
 
   start() {

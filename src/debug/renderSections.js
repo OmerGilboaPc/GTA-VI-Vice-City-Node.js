@@ -1,5 +1,7 @@
 // Debug controls for the lighting, reflection, atmosphere and post-processing features.
 import * as THREE from 'three';
+import { M } from '../render/globals.js';
+import { kitStats } from '../world/buildings/FacadeDetail.js';
 export function registerRenderDebug(dbg, g) {
   const gr = dbg.section('Graphics');
   const ll = g.localLights, wr = g.waterReflection, cp = g.cityProbe, cs = g.contactShadows, at = g.gfx.atmosphere, gu = g.gfx.grade.uniforms;
@@ -36,18 +38,20 @@ export function registerRenderDebug(dbg, g) {
     .toggle('Contact shadows (cars & people)', () => cs.enabled, (v) => { cs.enabled = v; })
     .slider('Contact shadow strength', () => cs.strength, (v) => { cs.strength = v; }, { min: 0, max: 1, step: 0.05 });
   gr.group('Ambient occlusion')
-    .toggle('Screen-space AO (GTAO, experimental, heavy)', () => !!g.gfx.gtao?.enabled, async (v) => {
-      if (v && !g.gfx.gtao) {
-        const { GTAOPass } = await import('three/examples/jsm/postprocessing/GTAOPass.js');
-        const s = g.gfx.renderer.getDrawingBufferSize(new THREE.Vector2());
-        g.gfx.gtao = new GTAOPass(g.scene, g.camera, Math.max(1, s.x), Math.max(1, s.y));
-        g.gfx.gtao.blendIntensity = 0.85;
-        g.gfx.composer.insertPass(g.gfx.gtao, 1);
-        g.gfx.resize();
-      }
-      if (g.gfx.gtao) g.gfx.gtao.enabled = v;
-    }, { desc: 'Not verified on real GPUs yet: turn it on and check for dark bands or noise.' })
-    .slider('GTAO intensity', () => g.gfx.gtao?.blendIntensity ?? 0.85, (v) => { if (g.gfx.gtao) g.gfx.gtao.blendIntensity = v; }, { min: 0, max: 2, step: 0.05 });
+    .toggle('N8AO screen-space AO', () => !!g.gfx.aoOn, (v) => g.gfx.setAO(v))
+    .slider('AO radius (m)', () => g.gfx.n8ao?.configuration.aoRadius ?? 3, (v) => { if (g.gfx.n8ao) g.gfx.n8ao.configuration.aoRadius = v; }, { min: 0.5, max: 10, step: 0.25 })
+    .slider('AO intensity', () => g.gfx.n8ao?.configuration.intensity ?? 2.6, (v) => { if (g.gfx.n8ao) g.gfx.n8ao.configuration.intensity = v; }, { min: 0, max: 8, step: 0.1 })
+    .toggle('AO half resolution', () => g.gfx.n8ao?.configuration.halfRes ?? true, (v) => { if (g.gfx.n8ao) g.gfx.n8ao.configuration.halfRes = v; });
+  gr.group('Buildings')
+    .toggle('Real surface materials (textures)', () => M.uMatOn.value > 0.5, (v) => { M.uMatOn.value = v && g.materials?.ready ? 1 : 0; })
+    .slider('Normal map strength', () => M.uNormalStr.value, (v) => { M.uNormalStr.value = v; }, { min: 0, max: 3, step: 0.05 })
+    .slider('Window recess depth ×', () => M.uReveal.value, (v) => { M.uReveal.value = v; }, { min: 0, max: 3, step: 0.05 })
+    .slider('Weathering', () => M.uWeathering.value, (v) => { M.uWeathering.value = v; }, { min: 0, max: 3, step: 0.05 })
+    .slider('Material tiling ×', () => M.uTileMul.value, (v) => { M.uTileMul.value = v; }, { min: 0.25, max: 4, step: 0.05 })
+    .slider('Material fade distance (m)', () => M.uMatFar.value, (v) => { M.uMatFar.value = v; }, { min: 100, max: 3000, step: 50 })
+    .select('3D facade kit', [[0, 'off'], [1, 'light'], [2, 'full']], () => g.chunks.kitLevel, (v) => g.chunks.setKitLevel(Number(v)))
+    .info('Facade kit', () => `${kitStats.buildings} buildings built · ${(kitStats.tris / 1e6).toFixed(2)}M tris total · ${g.chunks.stats.kits || 0} chunks pending`)
+    .info('Materials', () => g.materials?.ready ? `${g.materials.list.length} CC0 sets (Poly Haven)` : 'not loaded');
   gr.group('Shadows')
     .slider('Shadow normal bias', () => g.sky.sun.shadow.normalBias, (v) => { g.sky.sun.shadow.normalBias = v; }, { min: 0, max: 1.5, step: 0.05 })
     .slider('Shadow bias (×10⁻⁴)', () => g.sky.sun.shadow.bias * 1e4, (v) => { g.sky.sun.shadow.bias = v / 1e4; }, { min: -20, max: 5, step: 0.5 });

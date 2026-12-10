@@ -194,6 +194,7 @@ export class Menus {
     const box = el('div', 'panel controls credits', this.body);
     const link = (u) => (u ? ` <a href="${u}" target="_blank" rel="noopener">source</a>` : '');
     box.innerHTML = '<h2>Credits</h2><p>PARADISE LOST: an original game. The world, vehicles, people, music and effects are generated in code.</p>'
+      + '<h3>Surface materials</h3><p>Photo-scanned PBR materials (stucco, concrete, brick, terrazzo, metal, roof tiles, asphalt, pavement, grass, sand, wood) from <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a>, CC0 public domain. Ambient occlusion: N8AO by N8python (ISC).</p>'
       + '<h3>Building models</h3><p>Used under Creative Commons Attribution 4.0 (CC-BY-4.0), optimized and re-scaled for the game.</p>'
       + MODEL_CREDITS.map((c) => `<div class="cr"><b>${c.title}</b> by ${c.author.replace(/\s*\(.*\)$/, '')}${link(c.source)}</div>`).join('');
   }

@@ -6,6 +6,7 @@ import { buildTerrainGeometry, createTerrainMaterial } from './TerrainMesh.js';
 import { buildRoadGeometry, createRoadMaterial } from './RoadMesh.js';
 import { GeoBuilder } from './buildings/GeoBuilder.js';
 import { buildShell } from './buildings/BuildingFactory.js';
+import { addFacadeKit } from './buildings/FacadeDetail.js';
 import { createFacadeMaterial } from '../render/materials/facade.js';
 import { Vegetation } from './Vegetation.js';
 import { buildChunkProps, createPoolMaterial, createLightPoolMaterial } from './Props.js';
@@ -48,8 +49,15 @@ export class ChunkManager {
   setModels(lib) { this.models = lib; }
 
   setQuality(q) {
+    const prevKit = this.kitLevel;
     this.q = q;
     this.viewDistance = q.viewDistance; this.detailRadius = q.detailRadius; this.vegRadius = q.palmRadius;
+    this.setKitLevel(q.facadeKit ?? 0, prevKit);
+  }
+  // 3D facade kit level (0 off, 1 light, 2 full); a change rebuilds the near chunks
+  setKitLevel(level, prev = this.kitLevel) {
+    this.kitLevel = level;
+    if (prev !== undefined && prev !== level) for (const c of this.chunks) if (c.near) { disposeGroup(c.near); c.near = null; c.kit = null; this.stats.near--; }
   }
 
   // Build the full set of far chunks immediately (used on load with a progress callback)
@@ -65,6 +73,8 @@ export class ChunkManager {
       n++;
       if (n % 6 === 0) { onProgress?.(n / near.length); await new Promise((r) => setTimeout(r, 0)); }
     }
+    // finish the facade kits of the starting area
+    while (this.stepKits({ x: cx, z: cz }, performance.now() + 30)) await new Promise((r) => setTimeout(r, 0));
     onProgress?.(1);
   }
 
@@ -89,9 +99,36 @@ export class ChunkManager {
     this.stats.far++;
   }
   buildNear(c) {
-    c.near = buildChunkProps(this.world, c.ci, c.cj, this.mats);
+    const level = this.kitLevel || 0;
+    c.near = buildChunkProps(this.world, c.ci, c.cj, this.mats, { kitLevel: level });
     this.root.add(c.near);
     this.stats.near++;
+    // the 3D facade kit is built in time-sliced steps afterwards (see stepKits)
+    if (level) {
+      const blds = this.world.chunkBuildings[this.world.chunkKey(c.cx, c.cz)].filter((b) => b.shape !== 'model');
+      c.kit = blds.length ? { list: blds, i: 0, gb: new GeoBuilder(), level, group: c.near } : null;
+    }
+  }
+  // add facade-kit geometry for nearby chunks within the time budget, nearest chunk first
+  stepKits(camPos, deadline) {
+    let best = null, bd = Infinity;
+    for (const c of this.chunks) {
+      if (!c.kit) continue;
+      if (c.kit.group !== c.near) { c.kit = null; continue; } // chunk was disposed
+      const d = Math.hypot(c.cx - camPos.x, c.cz - camPos.z);
+      if (d < bd) { bd = d; best = c; }
+    }
+    if (!best) return false;
+    const k = best.kit;
+    while (k.i < k.list.length && performance.now() < deadline) addFacadeKit(k.gb, k.list[k.i++], k.level, buildShell);
+    if (k.i >= k.list.length) {
+      if (!k.gb.empty) {
+        const m = new THREE.Mesh(k.gb.build(), this.mats.facade); m.castShadow = true; m.receiveShadow = true; m.name = 'facade-kit';
+        best.near.add(m);
+      }
+      best.kit = null;
+    }
+    return true;
   }
   buildVeg(c, hi) {
     if (c.veg) { disposeGroup(c.veg); this.stats.veg--; }
@@ -137,7 +174,10 @@ export class ChunkManager {
       else if (kind === VEG) this.buildVeg(c, hi);
       built++;
     }
+    // remaining budget (at least 2 ms) goes to the facade kit
+    this.stepKits(camPos, Math.max(t0 + budgetMs, performance.now() + 2));
     this.stats.builtThisFrame = built;
     this.stats.pending = this._queue.length;
+    this.stats.kits = this.chunks.reduce((n, c) => n + (c.kit ? 1 : 0), 0);
   }
 }

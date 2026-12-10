@@ -169,7 +169,7 @@ function plane(gb, x, y, z, rot, scale, livery) {
 
 // ---------- per-chunk detail props ----------
 const NOCOL = { addBox() {}, addCircle() {}, addWall() {}, addDeck() {} };
-export function buildChunkProps(world, ci, cj, mats) {
+export function buildChunkProps(world, ci, cj, mats, opts = {}) {
   const { x0, z0, x1, z1 } = world.chunkBounds(ci, cj);
   const key = world.chunkKey((x0 + x1) / 2, (z0 + z1) / 2);
   const inC = (x, z) => x >= x0 && x < x1 && z >= z0 && z < z1;
@@ -183,7 +183,7 @@ export function buildChunkProps(world, ci, cj, mats) {
 
   // building details
   for (const b of world.chunkBuildings[key]) {
-    buildDetail(gb, b);
+    buildDetail(gb, b, 0, opts.kitLevel ?? 0);
     gb.setParams({ mat: [255, 255] }); // props after this point use procedural shading
     if (b.pool) {
       const prng = new RNG(b.seed + 5);

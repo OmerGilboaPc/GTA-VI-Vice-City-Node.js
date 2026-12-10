@@ -1,0 +1,63 @@
+import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import { WorldData } from '../src/world/WorldData.js';
+import { GeoBuilder } from '../src/world/buildings/GeoBuilder.js';
+import { buildShell, buildDetail, buildingMaterials } from '../src/world/buildings/BuildingFactory.js';
+import { edgeWindows } from '../src/world/buildings/facadeLayout.js';
+import { MATERIALS } from '../src/world/materials/manifest.js';
+
+const w = new WorldData();
+const procedural = w.L.buildings.filter((b) => b.shape !== 'model');
+const sample = procedural.filter((_, i) => i % 23 === 0);
+
+describe('building materials', () => {
+  it('ships every material texture', () => {
+    for (const m of MATERIALS) for (const k of ['a', 'n', 'r']) expect(fs.existsSync(`public/materials/${m.key}_${k}.webp`)).toBe(true);
+  });
+  it('gives every procedural building a wall and roof material', () => {
+    for (const b of sample) {
+      const [wall, roof] = buildingMaterials(b);
+      expect(wall).toBeLessThan(MATERIALS.length);
+      expect(roof).toBeLessThan(MATERIALS.length);
+    }
+  });
+});
+
+describe('facade layout', () => {
+  it('keeps every window inside its face (no window wraps a corner)', () => {
+    let n = 0;
+    for (const b of sample) {
+      const gb = new GeoBuilder(); gb.edges = [];
+      buildShell(gb, b);
+      for (const e of gb.edges) {
+        if (!e.aligned) continue;
+        const lo = Math.min(e.uA, e.uB) - 1e-3, hi = Math.max(e.uA, e.uB) + 1e-3;
+        for (const win of edgeWindows(e)) {
+          expect(Math.min(win.u0, win.u1)).toBeGreaterThanOrEqual(lo);
+          expect(Math.max(win.u0, win.u1)).toBeLessThanOrEqual(hi);
+          expect(win.v1).toBeGreaterThan(win.v0);
+          n++;
+        }
+      }
+    }
+    expect(n).toBeGreaterThan(500);
+  });
+});
+
+describe('3D facade kit', () => {
+  const tris = (b, kit) => { const g = new GeoBuilder(); buildDetail(g, b, kit); return g.idx.length / 3; };
+  it('is deterministic', () => {
+    for (const b of sample.slice(0, 40)) expect(tris(b, 2)).toBe(tris(b, 2));
+  });
+  it('adds detail, more at the full level, within a per-building budget', () => {
+    let added = 0;
+    for (const b of sample) {
+      const t0 = tris(b, 0), t1 = tris(b, 1), t2 = tris(b, 2);
+      expect(t1).toBeGreaterThanOrEqual(t0);
+      expect(t2).toBeGreaterThanOrEqual(t1);
+      expect(t2 - t0).toBeLessThan(30000);
+      added += t2 - t0;
+    }
+    expect(added / sample.length).toBeGreaterThan(100);
+  });
+});

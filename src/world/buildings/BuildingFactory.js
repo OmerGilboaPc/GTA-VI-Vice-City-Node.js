@@ -3,6 +3,7 @@ import { PART, rectLoop, roundedRectLoop, ellipseLoop } from './GeoBuilder.js';
 import { FACADE } from '../gen/lots.js';
 import { RNG } from '../../core/rng.js';
 import { MATERIAL_INDEX as M } from '../materials/manifest.js';
+import { addFacadeKit } from './FacadeDetail.js';
 
 const hex2rgb = (h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
 const SPACING = { [FACADE.curtain]: 1.6, [FACADE.punched]: 3.2, [FACADE.ribbon]: 2.6, [FACADE.deco]: 2.8, [FACADE.warehouse]: 5.5, [FACADE.house]: 3.0, [FACADE.balcony]: 1.8 };
@@ -279,10 +280,13 @@ function triWall(gb, a, b2, c, n) {
 }
 
 // Close-range detail: rooftop equipment, awnings, signs, helipads.
-export function buildDetail(gb, b) {
+// kit: 0 = none, 1 = light 3D facade kit, 2 = full kit (see FacadeDetail.js)
+// kitLevel: level of the separately built facade kit (the full kit replaces the flat awnings)
+export function buildDetail(gb, b, kit = 0, kitLevel = kit) {
   if (b.shape === 'model') return;
   const rng = new RNG(b.seed + 99);
   const yTop = b.y0 + b.h;
+  if (kit) addFacadeKit(gb, b, kit, buildShell);
   setFor(gb, b);
   if (b.shape !== 'house' && b.shape !== 'wave' && b.shape !== 'stepped' && b.shape !== 'tiered') {
     const n = b.h > 30 ? rng.int(2, 6) : rng.int(1, 3);
@@ -309,7 +313,7 @@ export function buildDetail(gb, b) {
       }
     }
   }
-  if (b.awning || (b.shops && b.h < 30)) {
+  if ((b.awning || (b.shops && b.h < 30)) && kitLevel < 2) { // the full kit gives every shop its own awning
     const cols = [[0.85, 0.15, 0.2], [0.1, 0.5, 0.45], [0.95, 0.75, 0.2], [0.15, 0.3, 0.6], [0.9, 0.45, 0.6], [0.2, 0.6, 0.3]];
     gb.setParams({ wall: rng.pick(cols) });
     const facing = b.facing || 'all';

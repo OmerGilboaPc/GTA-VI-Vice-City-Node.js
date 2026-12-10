@@ -92,7 +92,7 @@ export class AtmospherePass extends Pass {
   render(renderer, writeBuffer, readBuffer) {
     const u = this.u, cam = this.camera;
     u.tDiffuse.value = readBuffer.texture;
-    u.tDepth.value = readBuffer.depthTexture;
+    u.tDepth.value = this.depthSource?.() || readBuffer.depthTexture; // N8AO renders the scene into its own target
     u.uProjInv.value.copy(cam.projectionMatrixInverse);
     u.uViewInv.value.copy(cam.matrixWorld);
     u.uCam.value.setFromMatrixPosition(cam.matrixWorld);
