@@ -7,6 +7,8 @@ import { G } from './render/globals.js';
 import { WorldData } from './world/WorldData.js';
 import { buildOcclusionMap } from './render/occlusionMap.js';
 import { ModelLibrary } from './world/models/ModelLibrary.js';
+import { MaterialLibrary } from './world/materials/MaterialLibrary.js';
+import { M as MATU } from './render/globals.js';
 import { ChunkManager } from './world/ChunkManager.js';
 import { buildLandmarks, buildLampPoints } from './world/Props.js';
 import { QUALITY_PRESETS, DEFAULT_QUALITY } from './config/quality.js';
@@ -85,7 +87,14 @@ export class Game {
       this.models.setAnisotropy(Math.min(8, this.gfx.renderer.capabilities.getMaxAnisotropy()));
       this.chunks.setModels(this.models);
     } catch (e) { console.warn('Building models failed to load, using procedural fallbacks', e); }
-    await step(0.36, 'Raising landmarks');
+    await step(0.36, 'Mixing stucco');
+    try {
+      const q = this.quality;
+      this.materials = await new MaterialLibrary().load((p) => onProgress?.(0.36 + p * 0.03, 'Mixing stucco'), q.matSize ?? 1024, q.matDataSize ?? 512);
+      this.materials.setAnisotropy(Math.min(16, this.gfx.renderer.capabilities.getMaxAnisotropy()));
+      this.applyMaterials();
+    } catch (e) { console.warn('Surface materials failed to load, using procedural shading', e); }
+    await step(0.39, 'Raising landmarks');
     this.landmarks = buildLandmarks(this.world, this.chunks.mats);
     this.scene.add(this.landmarks);
     this.lampPoints = buildLampPoints(this.world);
@@ -249,6 +258,20 @@ export class Game {
       if (v.type !== 'boat' && v.inWater && !v._splashed) { v._splashed = true; fx.splash(v.pos, Math.min(10, v.speed + Math.abs(v.vy || 0))); this.audio.sfx('splash', v.pos); }
       if (!v.inWater) v._splashed = false;
     }
+  }
+
+  // hand the PBR material arrays to every shader that uses them (globals M)
+  applyMaterials() {
+    const lib = this.materials; if (!lib?.ready) return;
+    MATU.tMatA.value = lib.tAlbedo; MATU.tMatN.value = lib.tNormal; MATU.tMatR.value = lib.tArm;
+    const TINT = { stucco: 1, stucco2: 1, plaster: 1, concrete: 0.35, panel: 0.15, brick: 0, terrazzo: 0.3, corrugated: 1.0, rooftile: 0.25, rooftile2: 0.25 };
+    lib.list.forEach((m, i) => {
+      if (i >= MATU.uMatInfo.value.length) return;
+      const c = lib.avg[i], lum = Math.max(0.05, c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722);
+      MATU.uMatInfo.value[i].set(1 / m.size, TINT[m.key] ?? 0, 1 / lum, 0);
+      MATU.uMatAvg.value[i].copy(c);
+    });
+    MATU.uMatOn.value = this.quality.buildingTextures === false ? 0 : 1;
   }
 
   setQuality(key) {

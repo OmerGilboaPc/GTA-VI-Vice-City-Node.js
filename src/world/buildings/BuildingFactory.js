@@ -2,13 +2,35 @@
 import { PART, rectLoop, roundedRectLoop, ellipseLoop } from './GeoBuilder.js';
 import { FACADE } from '../gen/lots.js';
 import { RNG } from '../../core/rng.js';
+import { MATERIAL_INDEX as M } from '../materials/manifest.js';
 
 const hex2rgb = (h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
 const SPACING = { [FACADE.curtain]: 1.6, [FACADE.punched]: 3.2, [FACADE.ribbon]: 2.6, [FACADE.deco]: 2.8, [FACADE.warehouse]: 5.5, [FACADE.house]: 3.0, [FACADE.balcony]: 1.8 };
 
+// Real-world surface materials for a building (layers of the PBR material arrays). Picked from
+// the seed so world generation stays identical. Returns [wall, roof].
+export function buildingMaterials(b) {
+  const h = ((b.seed * 2654435761) >>> 0) / 4294967296, h2 = ((b.seed * 40503 + 12345) % 65536) / 65536;
+  let wall, roof = M.roofflat;
+  switch (b.shape) {
+    case 'house':
+      wall = h < 0.55 ? M.stucco : h < 0.85 ? M.stucco2 : M.plaster;
+      if (b.roof !== 'flat') roof = h2 < 0.8 ? M.rooftile : M.rooftile2;
+      break;
+    case 'warehouse': wall = h < 0.5 ? M.corrugated : h < 0.8 ? M.concrete : M.brick; break;
+    case 'deco': wall = h < 0.7 ? M.stucco : M.stucco2; break;
+    default:
+      if (b.district === 'eastside' || b.district === 'industrial') wall = h < 0.45 ? M.brick : h < 0.75 ? M.stucco2 : M.concrete;
+      else if (b.facade === FACADE.curtain) wall = h < 0.4 ? M.panel : h < 0.75 ? M.concrete : M.plaster;
+      else wall = h < 0.5 ? M.plaster : h < 0.8 ? M.stucco2 : M.concrete;
+  }
+  return [wall ?? 255, roof ?? 255];
+}
+
 function setFor(gb, b, overrides = {}) {
   const rng = new RNG(b.seed);
   gb.setParams({
+    mat: b.mats || (b.mats = buildingMaterials(b)),
     floorH: b.floorH, spacing: (SPACING[b.facade] ?? 3) * rng.float(0.9, 1.15), style: b.facade, seed: b.seed % 256,
     gfH: b.shops || b.podiumH ? (b.shape === 'house' ? 0 : 5) : 0, top: Math.min(255, b.h - 0.8),
     wall: b.wall, glass: b.glass, emis: b.neon != null ? hex2rgb(b.neon) : [1, 0.85, 0.6], ...overrides,

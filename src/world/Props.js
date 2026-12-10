@@ -184,6 +184,7 @@ export function buildChunkProps(world, ci, cj, mats) {
   // building details
   for (const b of world.chunkBuildings[key]) {
     buildDetail(gb, b);
+    gb.setParams({ mat: [255, 255] }); // props after this point use procedural shading
     if (b.pool) {
       const prng = new RNG(b.seed + 5);
       if (b.shape === 'house') {

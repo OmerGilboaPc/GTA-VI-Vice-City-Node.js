@@ -135,8 +135,9 @@ function flatten(parts) {
   return { count: n, pos, nrm, uv, info, col, index };
 }
 
-// Resize every image into one RGBA texture array layer (sRGB, mipmapped, repeat-wrapped).
-function packArray(images, size) {
+// Resize every image into one RGBA texture array layer (mipmapped, repeat-wrapped). Colour maps
+// are sRGB; data maps (normals, roughness / AO) pass THREE.NoColorSpace.
+export function packArray(images, size, colorSpace = THREE.SRGBColorSpace) {
   const layers = Math.max(1, images.length);
   const data = new Uint8Array(size * size * 4 * layers);
   if (images.length) {
@@ -149,7 +150,7 @@ function packArray(images, size) {
     });
   } else data.fill(255);
   const t = new THREE.DataArrayTexture(data, size, size, layers);
-  t.colorSpace = THREE.SRGBColorSpace;
+  t.colorSpace = colorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = true; t.anisotropy = 8;

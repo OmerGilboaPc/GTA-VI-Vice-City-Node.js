@@ -7,8 +7,11 @@ export const PART = { facade: 0, roof: 1, solid: 2, neon: 3, glass: 4, slab: 5, 
 export class GeoBuilder {
   constructor() {
     this.pos = []; this.nor = []; this.fuv = []; this.fparam = []; this.fmisc = [];
-    this.wall = []; this.glass = []; this.emis = []; this.idx = [];
-    this.cur = { floorH: 3.5, spacing: 3, style: 0, seed: 0, gfH: 0, top: 50, extra: 0, wall: [1, 1, 1], glass: [0.3, 0.4, 0.5], emis: [1, 0.3, 0.6] };
+    this.wall = []; this.glass = []; this.emis = []; this.mat = []; this.span = []; this.idx = [];
+    this.edges = null; // set to [] to record facade wall edges (used by the 3D facade kit)
+    this._span = [-1e5, 1e5];
+    // mat: [wall material layer, roof material layer] in the PBR material arrays (255 = none)
+    this.cur = { floorH: 3.5, spacing: 3, style: 0, seed: 0, gfH: 0, top: 50, extra: 0, wall: [1, 1, 1], glass: [0.3, 0.4, 0.5], emis: [1, 0.3, 0.6], mat: [255, 255] };
   }
   get vcount() { return this.pos.length / 3; }
   setParams(p) { Object.assign(this.cur, p); }
@@ -21,6 +24,8 @@ export class GeoBuilder {
     this.wall.push(c.wall[0] * 255, c.wall[1] * 255, c.wall[2] * 255, 255);
     this.glass.push(c.glass[0] * 255, c.glass[1] * 255, c.glass[2] * 255, 255);
     this.emis.push(c.emis[0] * 255, c.emis[1] * 255, c.emis[2] * 255, 255);
+    this.mat.push(c.mat[0], c.mat[1]);
+    this.span.push(this._span[0], this._span[1]);
     return this.vcount - 1;
   }
   // triangle with winding fixed so its face points along n
@@ -61,6 +66,11 @@ export class GeoBuilder {
     const T0 = [en[0][1], -en[0][0]];
     const d0 = [loop[1 % n][0] - loop[0][0], loop[1 % n][1] - loop[0][1]];
     const sgn = T0[0] * d0[0] + T0[1] * d0[1] >= 0 ? 1 : -1;
+    // window alignment: on faceted loops every face gets a whole number of window cells centred on
+    // it (the shader draws no window in a cell that would wrap a corner); curved loops stay continuous
+    const facade = part === 0 || part === 6;
+    const align = facade && (opts.align ?? !opts.smooth);
+    const sp = this.cur.spacing;
     for (let i = 0; i < n; i++) {
       const A = loop[i], B = loop[(i + 1) % n];
       const L = Math.hypot(B[0] - A[0], B[1] - A[1]);
@@ -70,8 +80,11 @@ export class GeoBuilder {
         const p = en[(i - 1 + n) % n], q = en[(i + 1) % n];
         nA = norm2(p[0] + en[i][0], p[1] + en[i][1]); nB = norm2(q[0] + en[i][0], q[1] + en[i][1]);
       }
-      const uA = acc * sgn, uB = (acc + L) * sgn;
+      let uA = acc * sgn, uB = (acc + L) * sgn;
+      if (align) { const pad = (L - Math.floor(L / sp) * sp) / 2; uA = -pad; uB = L - pad; this._span = [uA, uB]; }
+      else this._span = [-1e5, 1e5];
       acc += L;
+      if (this.edges && facade) this.edges.push({ ax: A[0], az: A[1], bx: B[0], bz: B[1], nx: en[i][0], nz: en[i][1], uA, uB, y0, y1, vBase, L, p: { ...this.cur } });
       const i0 = this.vertex(A[0], y0, A[1], nA[0], 0, nA[1], uA, vBase, part);
       const i1 = this.vertex(B[0], y0, B[1], nB[0], 0, nB[1], uB, vBase, part);
       const i2 = this.vertex(B[0], y1, B[1], nB[0], 0, nB[1], uB, vBase + y1 - y0, part);
@@ -79,6 +92,7 @@ export class GeoBuilder {
       const fx = en[i][0], fz = en[i][1];
       this.tri(i0, i1, i2, fx, 0, fz); this.tri(i0, i2, i3, fx, 0, fz);
     }
+    this._span = [-1e5, 1e5];
     return acc;
   }
 
@@ -128,6 +142,8 @@ export class GeoBuilder {
     g.setAttribute('fwall', new THREE.BufferAttribute(new Uint8Array(this.wall), 4, true));
     g.setAttribute('fglass', new THREE.BufferAttribute(new Uint8Array(this.glass), 4, true));
     g.setAttribute('femis', new THREE.BufferAttribute(new Uint8Array(this.emis), 4, true));
+    g.setAttribute('fmat', new THREE.BufferAttribute(new Uint8Array(this.mat), 2, false));
+    g.setAttribute('fspan', new THREE.Float32BufferAttribute(this.span, 2));
     const vc = this.vcount;
     g.setIndex(vc > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
     g.computeBoundingBox(); g.computeBoundingSphere();
