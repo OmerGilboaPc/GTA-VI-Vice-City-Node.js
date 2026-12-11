@@ -61,3 +61,32 @@ describe('3D facade kit', () => {
     expect(added / sample.length).toBeGreaterThan(100);
   });
 });
+
+describe('Art Deco hotels', () => {
+  const deco = w.L.buildings.filter((b) => b.shape === 'deco');
+  it('splits long frontages into hotels that stay inside the lot', async () => {
+    const { decoHotels } = await import('../src/world/buildings/BuildingFactory.js');
+    let multi = 0;
+    for (const b of deco) {
+      const hs = decoHotels(b);
+      if (hs.length > 1) multi++;
+      for (const s of hs) {
+        expect(Math.abs(s.x - b.x) + s.w / 2).toBeLessThanOrEqual(b.w / 2 + 1e-6);
+        expect(Math.abs(s.z - b.z) + s.d / 2).toBeLessThanOrEqual(b.d / 2 + 1e-6);
+        expect(s.h).toBeLessThanOrEqual(b.h + b.floorH + 1e-6);
+        expect(['classic', 'tower', 'streamline', 'ziggurat', 'corner']).toContain(s.variant);
+        expect(s.hotelName).toBeTruthy();
+      }
+    }
+    expect(multi).toBeGreaterThan(20);
+  });
+  it('builds deterministic shells with facade faces and a sign per hotel', () => {
+    for (const b of deco.slice(0, 60)) {
+      const a = new GeoBuilder(); a.edges = []; buildShell(a, b);
+      const c = new GeoBuilder(); buildShell(c, b);
+      expect(a.idx.length).toBe(c.idx.length);
+      expect(a.edges.length).toBeGreaterThan(3);
+      expect(b._signs.length).toBe(b._hotels.length);
+    }
+  });
+});

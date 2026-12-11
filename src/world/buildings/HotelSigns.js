@@ -11,6 +11,8 @@ const N = NAMES.hotels.length, AW = 2048, AH = 1024;
 const ROW = Math.floor(AH / N);                // horizontal names: left half, one row each
 const COL = Math.floor((AW / 2) / N);          // vertical names: right half, one column each
 let atlas = null, material = null;
+// blade signs spell one big word, like the real ones ("The Marlin Arms" -> "MARLIN")
+export const bladeText = (name) => name.replace(/^The /, '').split(' ')[0].toUpperCase().replace(/[^A-Z]/g, '');
 
 function buildAtlas() {
   const cv = document.createElement('canvas'); cv.width = AW; cv.height = AH;
@@ -26,7 +28,7 @@ function buildAtlas() {
     if (w > AW / 2 - 20) { size *= (AW / 2 - 20) / w; x.font = `italic bold ${size}px "Brush Script MT", "Segoe Script", cursive, sans-serif`; }
     x.fillText(name, AW / 4, i * ROW + ROW / 2);
     // vertical: stacked capitals
-    const letters = name.replace(/^The /, '').toUpperCase().replace(/[^A-Z ]/g, '').split('');
+    const letters = bladeText(name).split('');
     const step = Math.min(COL * 1.15, (AH - 20) / letters.length);
     x.font = `bold ${Math.min(COL * 0.85, step * 0.9)}px "Futura", "Century Gothic", "Trebuchet MS", sans-serif`;
     letters.forEach((ch, k) => x.fillText(ch, AW / 2 + i * COL + COL / 2, 10 + step * (k + 0.5)));
@@ -51,10 +53,10 @@ export function signMaterial() {
       void main() {
         float m = texture2D(tAtlas, vUv).r;
         float flick = 0.94 + 0.06 * sin(uTime * 23.0 + vCol.r * 40.0);
-        vec3 c = vCol * m * (0.35 + uNight * 4.0 + uNeon * 1.5) * flick * uOn;
+        vec3 c = vCol * m * (0.5 + uNight * 6.0 + uNeon * 2.0) * flick * uOn;
         gl_FragColor = vec4(c, 1.0);
       }`,
-    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.FrontSide,
   });
   return material;
 }
@@ -84,19 +86,22 @@ export function buildChunkSigns(buildings, buildShell) {
       col.setHex(s.neon);
       if (s.blade) {
         // vertical blade sign sticking out of the facade, readable from both directions
-        const letters = s.name.replace(/^The /, '').length;
+        const letters = bladeText(s.name).length;
         const vfrac = Math.min(1, (20 + Math.min(COL * 1.15, (AH - 20) / letters) * letters) / AH);
         const h = Math.max(4, Math.min(9, s.top - s.y)), w = h * COL / (vfrac * AH);
         const p = [s.x + s.nx * (w / 2 + 0.1), s.y + h / 2, s.z + s.nz * (w / 2 + 0.1)];
         const u0 = (AW / 2 + i * COL) / AW, u1 = (AW / 2 + (i + 1) * COL) / AW;
         // atlas v runs top-down (flipY): the quad's bottom (b = -1) maps to the end of the letters
+        // two one-sided faces back to back, so the letters read correctly from both directions
         I.push(...quad(P, UV, C, p, [s.nx * w / 2, 0, s.nz * w / 2], [0, h / 2, 0], [u0, 1 - vfrac], [u1, 1], col));
+        I.push(...quad(P, UV, C, p, [-s.nx * w / 2, 0, -s.nz * w / 2], [0, h / 2, 0], [u0, 1 - vfrac], [u1, 1], col));
       } else {
         // horizontal script sign on the front
         const w = Math.min(s.L * 0.55, 14), h = w * (ROW / (AW / 2)) * 1.1;
         const p = [s.x + s.nx * 0.75, s.y, s.z + s.nz * 0.75];
         const v0 = 1 - (i + 1) * ROW / AH, v1 = 1 - i * ROW / AH;
-        I.push(...quad(P, UV, C, p, [s.tx * w / 2, 0, s.tz * w / 2], [0, h / 2, 0], [0.5, v0], [0, v1], col));
+        // u runs along -t so the face (u × up) points out to the street, text left to right
+        I.push(...quad(P, UV, C, p, [-s.tx * w / 2, 0, -s.tz * w / 2], [0, h / 2, 0], [0, v0], [0.5, v1], col));
       }
     }
   }

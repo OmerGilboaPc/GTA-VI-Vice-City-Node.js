@@ -407,7 +407,8 @@ export function decoHotels(b) {
     const a = cuts[i], c = cuts[i + 1], len = (c - a) * L, mid = (a + c) / 2 - 0.5;
     const seed = (b.seed * 31 + i * 977) % 1000003;
     const dh = n > 1 ? Math.round((hash01(seed, 21) - 0.5) * 2) : 0; // -1, 0 or +1 floor
-    const h = Math.max(b.floorH * 2 + 0.5, Math.min(b.h + b.floorH, b.h + dh * b.floorH));
+    // never lower than two floors (or the lot's own height if lower), never more than one floor above
+    const h = Math.min(b.h + b.floorH, Math.max(b.h + dh * b.floorH, Math.min(b.h, b.floorH * 2 + 0.5)));
     const gap = n > 1 ? 0.15 : 0; // hairline gap so neighbouring hotels read as separate buildings
     const s = {
       ...b, seed, h, _hotels: null, mats: null,
