@@ -101,11 +101,9 @@ export function buildShell(gb, b) {
         crown(gb, b, top.loop, top.y, rng);
         break;
       }
-      if (b.shape === 'rounded') loop = roundedRectLoop(b.x, b.z, tw, td, Math.min(tw, td) * rng.float(0.18, 0.4), 5);
-      else loop = ellipseLoop(b.x, b.z, tw / 2, td / 2, 36);
-      gb.walls(loop, ty0, y0 + H, PART.facade, { convex: true, smooth: b.shape !== 'box', vBase: podium ? b.podiumH : -3 });
-      gb.cap(loop, y0 + H, true, PART.roof);
-      crown(gb, b, loop, y0 + H, rng);
+      const rr = b.shape === 'rounded' ? rng.float(0.18, 0.4) : 0;
+      const top = roundVariant(gb, b, tw, td, ty0, rr, podium);
+      crown(gb, b, top.loop, top.y, rng);
       break;
     }
     case 'tiered': {
@@ -193,6 +191,8 @@ export function buildShell(gb, b) {
       break;
     }
     case 'warehouse': {
+      const wv = warehouseVariant(b);
+      if (wv !== 'saw') { warehouseMassing(gb, b, wv); break; }
       const loop = rectLoop(b.x, b.z, b.w, b.d);
       gb.walls(loop, base, y0 + b.h, PART.facade, { convex: true, vBase: -3 });
       if (b.roof === 'saw' && b.w > 18) {
@@ -376,6 +376,155 @@ function falseFront(gb, b, w, d) {
   }
   gb.setParams({ wall: b.trim || [0.95, 0.95, 0.93] });
   for (const [cx, cz, L, alongZ] of faces) gb.obox(cx, y + (kind === 2 ? 1.2 : kind === 1 ? 0.7 : 0.9), cz, alongZ ? 0.45 : L + 0.5, 0.12, alongZ ? L + 0.5 : 0.45, PART.solid);
+  setFor(gb, b);
+}
+
+// ---------- rounded & oval towers ----------
+// Variants: plain; curved condo balconies on every floor; stacked drums stepping in; a glass
+// lantern crown; twin towers on a shared base. Returns the top loop and height for the crown.
+function roundVariant(gb, b, w, d, yb, rr, podium) {
+  const y0 = b.y0, H = b.h, x = b.x, z = b.z, fh = b.floorH, smooth = true;
+  const v = hash01(b.seed, 40), mn = Math.min(w, d);
+  const shape = (cx, cz, ww, dd) => (b.shape === 'rounded' ? roundedRectLoop(cx, cz, ww, dd, Math.min(ww, dd) * rr, 5) : ellipseLoop(cx, cz, ww / 2, dd / 2, 36));
+  const vb = podium ? b.podiumH : -3;
+  const shaft = (loop, ya, yt, vBase) => { gb.walls(loop, ya, yt, PART.facade, { convex: true, smooth, vBase }); gb.cap(loop, yt, true, PART.roof); };
+  if (v < 0.3 && H > 18 && mn > 14) {
+    // Miami condo: core plus continuous curved balconies with white solid parapets on every floor
+    const core = shape(x, z, w - 3.2, d - 3.2);
+    shaft(core, yb, y0 + H, vb);
+    const outer = shape(x, z, w, d), floors = Math.floor((H - 5) / fh);
+    for (let f = 1; f <= floors; f++) {
+      const y = y0 + 5 + (f - 1) * fh;
+      gb.setParams({ wall: b.trim || [0.95, 0.95, 0.93] });
+      slabRing(gb, outer, y - 0.28, y, PART.slab);
+      if (y + 1.05 < y0 + H) gb.walls(outer, y, y + 1.05, PART.solid, { convex: true, smooth });
+    }
+    setFor(gb, b);
+    return { loop: core, y: y0 + H };
+  }
+  if (v < 0.5 && H > 12) {
+    // stacked drums stepping in, with a trim ring at each step
+    const fr = H > 60 ? [0.55, 0.8, 1] : [0.65, 1];
+    let ya = yb, vB = vb, loop;
+    fr.forEach((f, i) => {
+      const s = 1 - i * 0.15, yt = y0 + H * f;
+      loop = shape(x, z, w * s, d * s);
+      shaft(loop, ya, yt, vB);
+      if (i < fr.length - 1) { gb.setParams({ wall: b.trim || [0.95, 0.95, 0.93] }); slabRing(gb, shape(x, z, w * s + 0.6, d * s + 0.6), yt - 0.1, yt + 0.5, PART.solid); setFor(gb, b); }
+      vB += yt - ya; ya = yt;
+    });
+    return { loop, y: y0 + H };
+  }
+  if (v < 0.7 && H > 30) {
+    // glass lantern crown: the top floors step in as a curtain-wall drum
+    const yL = y0 + H - Math.max(2, Math.round(H * 0.12 / fh)) * fh;
+    const body = shape(x, z, w, d);
+    shaft(body, yb, yL, vb);
+    gb.setParams({ wall: b.trim || [0.95, 0.95, 0.93] });
+    slabRing(gb, shape(x, z, w + 0.5, d + 0.5), yL - 0.1, yL + 0.9, PART.solid);
+    setFor(gb, b, { style: FACADE.curtain, spacing: 1.6, gfH: 0 });
+    const lan = shape(x, z, w * 0.8, d * 0.8);
+    shaft(lan, yL, y0 + H, yL - y0);
+    setFor(gb, b);
+    return { loop: lan, y: y0 + H };
+  }
+  if (v < 0.85 && H > 25 && mn > 30 && !podium) {
+    // twin towers on a shared two-storey base
+    const baseTop = y0 + Math.min(10, H * 0.25);
+    shaft(shape(x, z, w, d), yb, baseTop, vb);
+    const alongX = w >= d, L = alongX ? w : d, S = alongX ? d : w;
+    const tw = Math.min(L * 0.42, S * 0.95);
+    let first;
+    for (const k of [-1, 1]) {
+      const cx = alongX ? x + k * L * 0.25 : x, cz = alongX ? z : z + k * L * 0.25;
+      const ht = k < 0 ? H : H * (0.72 + hash01(b.seed, 42) * 0.2);
+      const loop = alongX ? shape(cx, cz, tw, S * 0.8) : shape(cx, cz, S * 0.8, tw);
+      shaft(loop, baseTop, y0 + ht, baseTop - y0);
+      if (k < 0) first = loop;
+    }
+    return { loop: first, y: y0 + H };
+  }
+  const loop = shape(x, z, w, d);
+  shaft(loop, yb, y0 + H, vb);
+  return { loop, y: y0 + H };
+}
+
+// ---------- warehouses ----------
+// saw-tooth (original), barrel-vault, low gable with a ridge ventilator, or a shed with a
+// two-storey office block at one end. Roof vents on the larger sheds.
+export function warehouseVariant(b) {
+  if (b.shape !== 'warehouse') return null;
+  const v = hash01(b.seed, 41);
+  return v < 0.3 ? 'saw' : v < 0.55 ? 'barrel' : v < 0.75 ? 'gable' : 'office';
+}
+
+function warehouseMassing(gb, b, v) {
+  const y0 = b.y0, base = y0 - 3, x = b.x, z = b.z, w = b.w, d = b.d, H = b.h;
+  const alongX = w >= d, L = alongX ? w : d, S = alongX ? d : w;   // ridge runs along the long side
+  // point in roof space: a = along the ridge (-L/2..L/2), c = across (-S/2..S/2)
+  const P = (a, c, y) => (alongX ? [x + a, y, z + c] : [x + c, y, z + a]);
+  const metal = [0.62, 0.64, 0.66];
+  let shedH = H, shedL = L, shedA = 0;
+  if (v === 'office') {
+    // office block at one end, taller than the shed, with punched windows
+    const ob = Math.min(12, L * 0.3), end = hash01(b.seed, 43) < 0.5 ? -1 : 1;
+    const oa = end * (L / 2 - ob / 2), oH = H + 3;
+    const oLoop = alongX ? rectLoop(x + oa, z, ob, d) : rectLoop(x, z + oa, w, ob);
+    setFor(gb, b, { style: FACADE.punched, spacing: 3.0, floorH: 3.6, gfH: 0, top: oH - 0.8, wall: [0.9, 0.89, 0.86], mat: [M.plaster, M.roofflat] });
+    gb.walls(oLoop, base, y0 + oH, PART.facade, { convex: true, vBase: -3 });
+    gb.cap(oLoop, y0 + oH, true, PART.roof);
+    gb.setParams({ wall: [0.97, 0.97, 0.95] });
+    gb.walls(alongX ? rectLoop(x + oa, z, ob + 0.3, d + 0.3) : rectLoop(x, z + oa, w + 0.3, ob + 0.3), y0 + oH, y0 + oH + 0.9, PART.solid, { convex: true });
+    setFor(gb, b);
+    shedL = L - ob; shedA = -end * ob / 2; shedH = H;
+  }
+  const sLoop = alongX ? rectLoop(x + shedA, z, shedL, d) : rectLoop(x, z + shedA, w, shedL);
+  gb.walls(sLoop, base, y0 + shedH, PART.facade, { convex: true, vBase: -3 });
+  const yt = y0 + shedH, a0 = shedA - shedL / 2, a1 = shedA + shedL / 2;
+  if (v === 'barrel') {
+    // barrel vault: an arc of metal strips along the long side, arched end walls
+    const n = 10, rise = S * 0.18;
+    const arc = (i) => { const t = i / n, c = -S / 2 + t * S; return [c, yt + rise * Math.sin(Math.PI * t)]; };
+    gb.setParams({ wall: metal, mat: [M.corrugated, 255] });
+    for (let i = 0; i < n; i++) {
+      const [c0, y1] = arc(i), [c1, y2] = arc(i + 1);
+      gb.poly([P(a0, c0, y1), P(a1, c0, y1), P(a1, c1, y2), P(a0, c1, y2)], PART.metal);
+    }
+    setFor(gb, b);
+    for (const a of [a0, a1]) for (let i = 0; i < n; i++) {
+      const [c0, y1] = arc(i), [c1, y2] = arc(i + 1);
+      const nrm = alongX ? [Math.sign(a - shedA), 0, 0] : [0, 0, Math.sign(a - shedA)];
+      const i0 = gb.vertex(...P(a, c0, yt), ...nrm, 0, 60, PART.solid), i1 = gb.vertex(...P(a, c1, yt), ...nrm, 1, 60, PART.solid);
+      const i2 = gb.vertex(...P(a, c1, y2), ...nrm, 1, 61, PART.solid), i3 = gb.vertex(...P(a, c0, y1), ...nrm, 0, 61, PART.solid);
+      gb.tri(i0, i1, i2, ...nrm); gb.tri(i0, i2, i3, ...nrm);
+    }
+  } else if (v === 'gable' || v === 'office') {
+    // low-pitch gable with a ridge ventilator
+    const rise = S * 0.12;
+    gb.setParams({ wall: metal, mat: [M.corrugated, 255] });
+    for (const sgn of [-1, 1]) gb.poly([P(a0, sgn * (S / 2 + 0.4), yt - 0.15), P(a1, sgn * (S / 2 + 0.4), yt - 0.15), P(a1, 0, yt + rise), P(a0, 0, yt + rise)], PART.metal);
+    setFor(gb, b);
+    for (const a of [a0, a1]) {
+      const nrm = alongX ? [Math.sign(a - shedA) || 1, 0, 0] : [0, 0, Math.sign(a - shedA) || 1];
+      const i0 = gb.vertex(...P(a, -S / 2, yt), ...nrm, 0, 60, PART.solid), i1 = gb.vertex(...P(a, S / 2, yt), ...nrm, 1, 60, PART.solid), i2 = gb.vertex(...P(a, 0, yt + rise), ...nrm, 0.5, 61, PART.solid);
+      gb.tri(i0, i1, i2, ...nrm);
+    }
+    if (shedL > 16) {
+      gb.setParams({ wall: [0.5, 0.52, 0.55], mat: [255, 255] });
+      const c = P(shedA, 0, yt + rise - 0.2);
+      gb.obox(c[0], c[1], c[2], alongX ? shedL * 0.7 : 1.4, 1.0, alongX ? 1.4 : shedL * 0.7, PART.metal);
+    }
+  }
+  // roof ventilators (turbine vents) on big sheds
+  if (shedL * S > 600 && v !== 'barrel') {
+    gb.setParams({ wall: [0.75, 0.77, 0.8], mat: [255, 255] });
+    const n = Math.min(6, Math.floor(shedL / 10));
+    for (let k = 0; k < n; k++) {
+      const a = a0 + (k + 0.5) * (shedL / n), c = S * 0.25 * (k % 2 ? 1 : -1);
+      const p = P(a, c, 0), ry = v === 'gable' || v === 'office' ? yt + S * 0.12 * (1 - Math.abs(c) / (S / 2)) : yt;
+      gb.prism(ellipseLoop(p[0], p[2], 0.45, 0.45, 10), ry - 0.2, ry + 1.1, PART.metal, { convex: true, smooth: true, topPart: PART.metal });
+    }
+  }
   setFor(gb, b);
 }
 

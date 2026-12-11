@@ -90,3 +90,18 @@ describe('Art Deco hotels', () => {
     }
   });
 });
+
+describe('rounded towers and warehouses', () => {
+  it('give every warehouse a known variant and build deterministic shells', async () => {
+    const { warehouseVariant } = await import('../src/world/buildings/BuildingFactory.js');
+    const seen = new Set();
+    for (const b of w.L.buildings.filter((b) => b.shape === 'warehouse' || b.shape === 'rounded' || b.shape === 'ellipse').slice(0, 200)) {
+      if (b.shape === 'warehouse') { const v = warehouseVariant(b); expect(['saw', 'barrel', 'gable', 'office']).toContain(v); seen.add(v); }
+      const a = new GeoBuilder(); a.edges = []; buildShell(a, b);
+      const c = new GeoBuilder(); buildShell(c, b);
+      expect(a.idx.length).toBe(c.idx.length);
+      expect(a.edges.length).toBeGreaterThan(0);
+    }
+    expect(seen.size).toBe(4);
+  });
+});

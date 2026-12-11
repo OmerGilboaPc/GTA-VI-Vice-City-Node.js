@@ -269,6 +269,7 @@ vec3 fNw = normalize(vWNorm); float fAO = 1.0;
       vec3 Tr = abs(N.y) > 0.97 ? vec3(1.0, 0.0, 0.0) : normalize(cross(vec3(0.0, 1.0, 0.0), N));
       vec3 Br = abs(N.y) > 0.97 ? vec3(0.0, 0.0, 1.0) : normalize(cross(N, Tr));
       MAT_SAMPLE(mats.y, ruv, vWall, Tr, Br, fD, fR, fAO, true)
+      fR = max(fR, 0.72); // roofs are rough (tar, gravel, worn concrete): no broad sun glints
     } else {
       float tile = step(0.94, fract(vWPos.x * 0.5)) + step(0.94, fract(vWPos.z * 0.5));
       fD *= 1.0 - tile * 0.06;
@@ -300,7 +301,8 @@ vec3 fNw = normalize(vWNorm); float fAO = 1.0;
       vec3 Br = abs(N.y) > 0.97 ? vec3(0.0, 0.0, 1.0) : normalize(cross(N, Tr));
       float r8; float ao8; vec3 c8;
       MAT_SAMPLE(7.0, tuv, vWall, Tr, Br, c8, r8, ao8, true)
-      fD = c8; fR = r8 * 0.8; fAO = ao8;
+      // weathered galvanised sheet: keep it rough so big curved roofs never become sun mirrors
+      fD = c8; fR = max(r8, 0.62); fM = 0.25; fAO = ao8;
     }
   } else if (part == 10.0) {
     fD = vec3(0.9); fE = vEmis * (0.05 + uNight * 9.0); fR = 0.3;
@@ -343,6 +345,6 @@ export function createFacadeMaterial() {
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= fAO; reflectedLight.indirectSpecular *= mix(1.0, fAO, 0.6);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = fE;');
   };
-  m.customProgramCacheKey = () => 'facade-v4';
+  m.customProgramCacheKey = () => 'facade-v6';
   return m;
 }
