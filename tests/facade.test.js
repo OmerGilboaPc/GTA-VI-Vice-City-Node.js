@@ -170,3 +170,65 @@ describe('glass towers and box offices', () => {
     expect(sun).toBeGreaterThan(50);
   });
 });
+
+describe('house styles, yards and shop strips', () => {
+  it('styles every house without moving or resizing it', async () => {
+    const { HOUSE_STYLES } = await import('../src/world/gen/houseStyles.js');
+    const houses = w.L.buildings.filter((b) => b.shape === 'house');
+    const seen = new Set(houses.map((b) => b.houseStyle));
+    expect([...seen].sort()).toEqual([...HOUSE_STYLES].sort());
+    // the post-pass only sets style fields: a second world must match lot for lot
+    const w2 = new WorldData();
+    const h2 = w2.L.buildings.filter((b) => b.shape === 'house');
+    expect(h2.length).toBe(houses.length);
+    for (let i = 0; i < houses.length; i += 7) {
+      for (const k of ['x', 'z', 'w', 'd', 'h', 'y0', 'houseStyle', 'roof']) expect(h2[i][k]).toEqual(houses[i][k]);
+    }
+    for (const b of houses) {
+      if (b.houseStyle === 'ranch') expect(b.h).toBeLessThanOrEqual(4.5);
+      if (b.houseStyle === 'conch') expect(b.district).toBe('keys');
+    }
+  });
+  it('builds finite houses and keeps yards inside their lots', async () => {
+    const { houseYard } = await import('../src/world/buildings/HouseYard.js');
+    let n = 0;
+    for (const b of w.L.buildings.filter((b) => b.shape === 'house')) {
+      if (n++ % 5) continue;
+      const a = new GeoBuilder(); buildShell(a, b);
+      const d = new GeoBuilder(); buildDetail(d, b, 2);
+      expect(a.pos.every(Number.isFinite) && d.pos.every(Number.isFinite)).toBe(true);
+      if (!b.lot) continue;
+      const y = new GeoBuilder(); houseYard(y, b, { addBox() {} });
+      const [x0, z0, x1, z1] = b.lot;
+      for (let i = 0; i < y.pos.length; i += 3) {
+        expect(y.pos[i]).toBeGreaterThan(x0 - 0.25); expect(y.pos[i]).toBeLessThan(x1 + 0.25);
+        expect(y.pos[i + 2]).toBeGreaterThan(z0 - 0.25); expect(y.pos[i + 2]).toBeLessThan(z1 + 0.25);
+      }
+    }
+  });
+  it('splits shop strips into storefronts that tile the frontage, under the lot height', async () => {
+    const { shopUnits, shopSigns, PARAPETS } = await import('../src/world/buildings/BuildingFactory.js');
+    const { NAMES } = await import('../src/config/names.js');
+    let strips = 0, arcades = 0; const parapets = new Set();
+    for (const b of w.L.buildings) {
+      const S = shopUnits(b); if (!S) continue;
+      strips++; if (S.arcade) arcades++;
+      expect(S.units[0].u0).toBeCloseTo(-S.F / 2, 6);
+      expect(S.units[S.units.length - 1].u1).toBeCloseTo(S.F / 2, 6);
+      for (let i = 0; i < S.units.length; i++) {
+        const u = S.units[i];
+        if (i) expect(u.u0).toBeCloseTo(S.units[i - 1].u1, 6);
+        expect(u.h).toBeLessThanOrEqual(b.h + 1e-9);
+        parapets.add(u.parapet);
+      }
+      for (const sg of shopSigns(b)) { expect(NAMES.shops[sg.name]).toBeTruthy(); expect(Number.isFinite(sg.x + sg.y + sg.z)).toBe(true); }
+      const a = new GeoBuilder(); buildShell(a, b);
+      let hit = 0;
+      for (let i = 0; i < a.pos.length; i += 3) if (a.pos[i + 1] < b.y0 + 2 && Math.abs(Math.abs(a.pos[i] - b.x) - b.w / 2) < 0.05 && Math.abs(Math.abs(a.pos[i + 2] - b.z) - b.d / 2) < 0.05) hit++;
+      expect(hit).toBeGreaterThanOrEqual(4);
+    }
+    expect(strips).toBeGreaterThan(400);
+    expect(arcades).toBeGreaterThan(50);
+    expect([...parapets].sort()).toEqual([...PARAPETS].sort());
+  });
+});

@@ -3,6 +3,7 @@ import { WORLD, GRID, ISLAND_AVENUES, ISLAND_STREET_Z, HIGHWAY_X, EXPRESSWAY_Z, 
 import { RNG, hash2, fbm } from '../../core/rng.js';
 import { clamp } from '../../core/math.js';
 import { assignModels } from './modelLots.js';
+import { styleHouses } from './houseStyles.js';
 
 export const FACADE = { curtain: 0, punched: 1, ribbon: 2, deco: 3, warehouse: 4, house: 5, balcony: 6 };
 
@@ -382,6 +383,8 @@ export function generateLots(T, R) {
 
   // swap suitable lots for modelled buildings
   assignModels(buildings);
+  // house architectural styles (seed-driven post-pass: no RNG draws, footprints unchanged)
+  styleHouses(buildings);
 
   // final ground heights from terrain
   for (const b of buildings) {

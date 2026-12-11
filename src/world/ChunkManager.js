@@ -7,7 +7,8 @@ import { buildRoadGeometry, createRoadMaterial } from './RoadMesh.js';
 import { GeoBuilder } from './buildings/GeoBuilder.js';
 import { buildShell } from './buildings/BuildingFactory.js';
 import { addFacadeKit } from './buildings/FacadeDetail.js';
-import { buildChunkSigns } from './buildings/HotelSigns.js';
+import { buildChunkSigns, shopSignSettings } from './buildings/HotelSigns.js';
+import { yardSettings } from './buildings/HouseYard.js';
 import { createFacadeMaterial } from '../render/materials/facade.js';
 import { Vegetation } from './Vegetation.js';
 import { buildChunkProps, createPoolMaterial, createLightPoolMaterial } from './Props.js';
@@ -54,6 +55,16 @@ export class ChunkManager {
     this.q = q;
     this.viewDistance = q.viewDistance; this.detailRadius = q.detailRadius; this.vegRadius = q.palmRadius;
     this.setKitLevel(q.facadeKit ?? 0, prevKit);
+    this.setYardsAndSigns(q.houseYards ?? true, q.shopSigns ?? true);
+  }
+  // house yards / shop-name signs on or off; a change rebuilds the near chunks
+  setYardsAndSigns(yards, signs) {
+    const changed = yardSettings.enabled !== yards || shopSignSettings.enabled !== signs;
+    yardSettings.enabled = yards; shopSignSettings.enabled = signs;
+    if (changed && this.chunks) this.rebuildNear();
+  }
+  rebuildNear() {
+    for (const c of this.chunks) if (c.near) { disposeGroup(c.near); c.near = null; c.kit = null; this.stats.near--; }
   }
   // 3D facade kit level (0 off, 1 light, 2 full); a change rebuilds the near chunks
   setKitLevel(level, prev = this.kitLevel) {

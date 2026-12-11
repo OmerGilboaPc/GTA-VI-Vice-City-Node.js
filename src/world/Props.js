@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GeoBuilder, PART, rectLoop, ellipseLoop, roundedRectLoop } from './buildings/GeoBuilder.js';
 import { buildDetail } from './buildings/BuildingFactory.js';
+import { houseYard, poolCage, yardSettings } from './buildings/HouseYard.js';
 import { RNG, hash2 } from '../core/rng.js';
 import { G } from '../render/globals.js';
 import { GLSL_NOISE } from '../render/shaderLib.js';
@@ -184,13 +185,19 @@ export function buildChunkProps(world, ci, cj, mats, opts = {}) {
   // building details
   for (const b of world.chunkBuildings[key]) {
     buildDetail(gb, b, 0, opts.kitLevel ?? 0);
+    if (b.shape === 'house') houseYard(yardSettings.enabled ? gb : new GeoBuilder(), b, col);
     gb.setParams({ mat: [255, 255] }); // props after this point use procedural shading
     if (b.pool) {
       const prng = new RNG(b.seed + 5);
       if (b.shape === 'house') {
         const back = { n: [0, 1], s: [0, -1], e: [-1, 0], w: [1, 0] }[b.facing] || [0, 1];
         const px = b.x + back[0] * (b.w / 2 + 5), pz = b.z + back[1] * (b.d / 2 + 5);
-        if (world.T.sd[world.idx(px, pz)] > 3) pools.push([px, b.y0, pz, back[0] ? 4 : prng.float(6, 9), back[0] ? prng.float(6, 9) : 4]);
+        if (world.T.sd[world.idx(px, pz)] > 3) {
+          const p = [px, b.y0, pz, back[0] ? 4 : prng.float(6, 9), back[0] ? prng.float(6, 9) : 4];
+          pools.push(p);
+          // Florida screen enclosure over some back-yard pools
+          if (yardSettings.enabled && (((b.seed * 2654435761) >>> 0) / 4294967296) < 0.45) poolCage(gb, ...p);
+        }
       } else {
         const side = prng.chance(0.5) ? 1 : -1;
         const px = b.x + side * (b.w / 2 + 9), pz = b.z;

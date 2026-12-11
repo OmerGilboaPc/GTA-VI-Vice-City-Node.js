@@ -33,6 +33,10 @@ export const NAMES = {
   hotels: ['The Coral Reef', 'Flamingo Park', 'Starlite', 'Tidewater', 'Sea Breeze', 'The Seahorse', 'Moonglow', 'Palm Crest',
     'Azure Bay', 'The Marlin Arms', 'Sunbeam', 'Pelican Court', 'Neptune', 'Blue Lagoon', 'The Coconut', 'Paradise Isle',
     'Silver Sands', 'Gulfstream', 'Hibiscus', 'The Mermaid', 'Royal Palm Court', 'Lido Shore', 'Starfish', 'The Saltwater'],
+  // lit shop-name signs on the Calle Sol storefronts (original, generic names)
+  shops: ['Farmacia Luz', 'Café Mañana', 'La Ventanita', 'Panadería Rosa', 'Botánica Sol', 'Helados Coco', 'Joyería Oro', 'Barbería 8',
+    'Mercado Verde', 'Zapatería Paz', 'Lavandería', 'Fruta Fresca', 'Casa Guava', 'El Dominó', 'Ropa Linda', 'Óptica Mar',
+    'Tabaquería Real', 'Flores Ana', 'Discos Clave', 'Mueblería Sol', 'Peluquería Bella', 'Ferretería', 'Tienda Iris', 'Seguros Ruiz'],
   radio: [
     { id: 'off', name: 'Radio Off' },
     { id: 'neon', name: 'NEON 104.7', genre: 'Synthwave' },

@@ -17,7 +17,10 @@ export function buildingMaterials(b) {
   switch (b.shape) {
     case 'house':
       wall = h < 0.55 ? M.stucco : h < 0.85 ? M.stucco2 : M.plaster;
-      if (b.roof !== 'flat') roof = h2 < 0.8 ? M.rooftile : M.rooftile2;
+      if (b.roofMetal) roof = M.corrugated;
+      else if (b.roofTile === 'barrel') roof = M.rooftile;
+      else if (b.roofTile === 'shingle') roof = M.rooftile2;
+      else if (b.roof !== 'flat' && b.roof !== 'butterfly') roof = h2 < 0.8 ? M.rooftile : M.rooftile2;
       break;
     case 'warehouse': wall = h < 0.5 ? M.corrugated : h < 0.8 ? M.concrete : M.brick; break;
     case 'deco': wall = h < 0.7 ? M.stucco : M.stucco2; break;
@@ -39,10 +42,16 @@ export function houseVariant(b) {
   if (b._hv) return b._hv;
   const v = hash01(b.seed, 1);
   const twoFloors = b.h > 6;
-  b._hv = b.stilts || Math.min(b.w, b.d) < 7 ? 'classic'
+  let hv = b.stilts || Math.min(b.w, b.d) < 7 ? 'classic'
     : v < 0.3 ? 'classic' : v < 0.55 ? 'wing' : v < 0.7 ? 'tower' : v < 0.85 && twoFloors ? 'modern' : v < 0.85 ? 'wing' : 'split';
-  return b._hv;
+  // styles keep to the massings that suit them
+  const st = b.houseStyle;
+  if ((st === 'ranch' || st === 'conch') && hv !== 'classic') hv = v < 0.6 ? 'classic' : 'wing';
+  if (st === 'mimo' && (hv === 'tower' || hv === 'wing')) hv = twoFloors ? 'modern' : 'split';
+  return (b._hv = hv);
 }
+
+export const houseStyle = (b) => (b.shape === 'house' ? b.houseStyle || 'classic' : null);
 
 // Rect loop with chamfered corners (c = cut size; mask bit i cuts corner i: -x-z, +x-z, +x+z, -x+z)
 function chamferLoop(cx, cz, w, d, c, mask = 15) {
@@ -70,7 +79,7 @@ function setFor(gb, b, overrides = {}) {
   gb.setParams({
     mat: b.mats || (b.mats = buildingMaterials(b)),
     floorH: b.floorH, spacing: (SPACING[b.facade] ?? 3) * rng.float(0.9, 1.15), style: b.facade, seed: b.seed % 256,
-    gfH: b.shops || b.podiumH ? (b.shape === 'house' ? 0 : 5) : 0, top: Math.min(255, b.h - 0.8),
+    gfH: b.shops || b.podiumH ? (b.shape === 'house' ? 0 : b.shape === 'box' && b.h <= 14 && shopUnits(b)?.arcade ? 4.2 : 5) : 0, top: Math.min(255, b.h - 0.8),
     wall: b.wall, glass: b.glass, emis: b.neon != null ? hex2rgb(b.neon) : [1, 0.85, 0.6], ...overrides,
   });
 }
@@ -306,6 +315,7 @@ function boxVariant(gb, b, w, d, yb, rng) {
   if (H <= 14) {
     // ---- low shop strips: decorative false fronts, some with a chamfered corner ----
     const chamfer = kind === 'chamfered shop';
+    if (shopUnits(b)) { shopStrip(gb, b, yb); return top(rectLoop(x, z, w, d), y0 + H); }
     const loop = chamfer ? chamferLoop(x, z, w, d, mn * 0.2, 1 << Math.floor(hash01(b.seed, 6) * 4)) : rectLoop(x, z, w, d);
     storey(gb, b, loop, yb, y0 + H);
     if (!chamfer) falseFront(gb, b, w, d);
@@ -533,6 +543,130 @@ function falseFront(gb, b, w, d) {
   gb.setParams({ wall: b.trim || [0.95, 0.95, 0.93] });
   for (const [cx, cz, L, alongZ] of faces) gb.obox(cx, y + (kind === 2 ? 1.2 : kind === 1 ? 0.7 : 0.9), cz, alongZ ? 0.45 : L + 0.5, 0.12, alongZ ? L + 0.5 : 0.45, PART.solid);
   setFor(gb, b);
+}
+
+// ---------- shop strips: a row of separate little storefronts (Calle Sol and other strips) ----------
+// The street frontage is split into 1-4 units, each the full lot depth with its own height (never
+// above the lot height), colour, parapet and shop name. A quarter of the Calle Sol strips have an
+// arcade: the shops sit behind a row of arches carrying the upper floors.
+const CALLE = [[0.95, 0.62, 0.38], [0.98, 0.84, 0.36], [0.35, 0.78, 0.76], [0.95, 0.5, 0.48], [0.62, 0.82, 0.48], [0.95, 0.7, 0.75], [0.55, 0.7, 0.92], [0.92, 0.88, 0.8], [0.98, 0.76, 0.52], [0.7, 0.6, 0.88]];
+const SIGN_NEON = [0xff5a3c, 0xffd23f, 0x3cf0ff, 0xff3fa4, 0x7cff6b, 0xfff4d6];
+export const PARAPETS = ['deco', 'centre', 'band', 'mission'];
+export function shopUnits(b) {
+  if (b._su !== undefined) return b._su;
+  b._su = null;
+  if (b.shape !== 'box' || b.h > 14 || !b.shops || officeVariant(b) !== 'shopfront') return null;
+  const face = b.facing || (b.w >= b.d ? 's' : 'e');
+  const ns = face === 'n' || face === 's', sgn = face === 's' || face === 'e' ? 1 : -1;
+  const F = ns ? b.w : b.d, D = ns ? b.d : b.w;
+  const n = Math.max(1, Math.min(4, Math.round(F / (6.5 + hash01(b.seed, 110) * 3.5))));
+  const wts = [];
+  for (let i = 0; i < n; i++) wts.push(0.75 + hash01(b.seed, 111 + i) * 0.5);
+  const sum = wts.reduce((a, c) => a + c, 0), fh = b.floorH;
+  const tall = Math.floor(hash01(b.seed, 119) * n); // this unit keeps the lot height
+  const units = [];
+  let u = -F / 2, prev = -1;
+  for (let i = 0; i < n; i++) {
+    const wu = (F * wts[i]) / sum, hv = hash01(b.seed, 120 + i);
+    const floors = hv < 0.35 ? 1 : hv < 0.8 ? 2 : 3;
+    let h = i === tall ? b.h : Math.min(b.h, 5.6 + (floors - 1) * fh);
+    h = Math.max(Math.min(b.h, 5.4), h);
+    let c = Math.floor(hash01(b.seed, 130 + i) * CALLE.length);
+    if (c === prev) c = (c + 3) % CALLE.length;
+    prev = c;
+    units.push({
+      u0: u, u1: u + wu, h, wall: CALLE[c], parapet: PARAPETS[Math.floor(hash01(b.seed, 140 + i) * PARAPETS.length)],
+      name: Math.floor(hash01(b.seed, 150 + i) * NAMES.shops.length), neon: SIGN_NEON[Math.floor(hash01(b.seed, 155 + i) * SIGN_NEON.length)],
+      balcony: h >= 8 && hash01(b.seed, 160 + i) < 0.55,
+    });
+    u += wu;
+  }
+  const arcade = b.district === 'callesol' && D >= 10 && b.h >= 6 && hash01(b.seed, 170) < 0.25;
+  return (b._su = { ns, sgn, F, D, units, arcade, nx: ns ? 0 : sgn, nz: ns ? sgn : 0 });
+}
+// world point of local (u along the frontage, t across the depth, front at t = sgn*D/2)
+const stripAt = (b, S, u, t) => (S.ns ? [b.x + u, b.z + t] : [b.x + t, b.z + u]);
+function stripRect(b, S, u0, u1, t0, t1) {
+  const [cx, cz] = stripAt(b, S, (u0 + u1) / 2, (t0 + t1) / 2);
+  return S.ns ? rectLoop(cx, cz, u1 - u0, Math.abs(t1 - t0)) : rectLoop(cx, cz, Math.abs(t1 - t0), u1 - u0);
+}
+// sign positions, one per unit above its storefront (pure: no geometry needed)
+export function shopSigns(b) {
+  const S = shopUnits(b);
+  if (!S) return [];
+  const front = (S.sgn * S.D) / 2, y = b.y0 + (S.arcade ? 4.35 : 5.05);
+  return S.units.map((un) => {
+    const [x, z] = stripAt(b, S, (un.u0 + un.u1) / 2, front);
+    return { x, z, y, w: Math.min(4.4, (un.u1 - un.u0) * 0.8), h: 0.8, nx: S.nx, nz: S.nz, tx: -S.nz, tz: S.nx, name: un.name, neon: un.neon };
+  });
+}
+
+function shopStrip(gb, b, yb) {
+  const S = shopUnits(b), y0 = b.y0, D = S.D, front = (S.sgn * D) / 2;
+  for (const un of S.units) {
+    const top = y0 + un.h;
+    gb.setParams({ wall: un.wall });
+    if (S.arcade) {
+      // ground floor recessed behind arches, upper floors on top across the full depth
+      const yA = y0 + 4.2, inner = front - S.sgn * 2.6;
+      storey(gb, b, stripRect(b, S, un.u0, un.u1, -front, inner), yb, yA);
+      const up = stripRect(b, S, un.u0, un.u1, -D / 2, D / 2), yt = Math.max(top, yA + 1.2);
+      gb.walls(up, yA, yt, PART.facade, { convex: true, vBase: yA - y0 });
+      gb.cap(up, yt, true, PART.roof);
+      gb.cap(up, yA, false, PART.solid);
+      const A = stripAt(b, S, un.u0, front), B = stripAt(b, S, un.u1, front);
+      arcadeFace(gb, A[0], A[1], B[0], B[1], S.nx, S.nz, y0 - 0.3, yA, Math.max(1, Math.round((un.u1 - un.u0) / 3.4)), { pier: 0.45, thick: 0.4 });
+      shopParapet(gb, b, S, un, yt);
+    } else {
+      storey(gb, b, stripRect(b, S, un.u0, un.u1, -D / 2, D / 2), yb, top);
+      shopParapet(gb, b, S, un, top);
+    }
+  }
+  setFor(gb, b);
+}
+
+// coping round the unit's roof and a decorative false front on its street face
+function shopParapet(gb, b, S, un, top) {
+  const D = S.D, front = (S.sgn * D) / 2, L = un.u1 - un.u0, cu = (un.u0 + un.u1) / 2;
+  gb.setParams({ wall: un.wall });
+  gb.walls(stripRect(b, S, un.u0, un.u1, -D / 2, D / 2), top, top + 0.45, PART.solid, { convex: true });
+  const piece = (off, len, h) => {
+    const [x, z] = stripAt(b, S, cu + off, front - S.sgn * 0.1);
+    gb.obox(x, top, z, S.ns ? len : 0.3, h, S.ns ? 0.3 : len, PART.solid);
+  };
+  if (un.parapet === 'deco') { piece(0, L, 0.9); piece(0, L * 0.45, 1.9); piece(0, L * 0.2, 2.7); }
+  else if (un.parapet === 'centre') { piece(0, L, 0.7); piece(0, L * 0.34, 2.2); }
+  else if (un.parapet === 'band') piece(0, L, 1.2);
+  else {
+    // Mission revival: a curved central gable rising out of a low band
+    const hump = Math.min(1.8, L * 0.18);
+    profileWall(gb, stripAt(b, S, un.u0, front + S.sgn * 0.05), stripAt(b, S, un.u1, front + S.sgn * 0.05), S.nx, S.nz, top, (s) => {
+      const q = (s - 0.5) / 0.32;
+      return 0.6 + (Math.abs(q) < 1 ? hump * Math.sqrt(1 - q * q) : 0);
+    }, 0.3, 16);
+  }
+  gb.setParams({ wall: b.trim || [0.95, 0.95, 0.93] });
+  const [x, z] = stripAt(b, S, cu, front + S.sgn * 0.05);
+  gb.obox(x, top + (un.parapet === 'band' ? 1.2 : un.parapet === 'centre' ? 0.7 : un.parapet === 'deco' ? 0.9 : 0.6) - 0.05, z, S.ns ? L + 0.1 : 0.5, 0.12, S.ns ? 0.5 : L + 0.1, PART.solid);
+  setFor(gb, b);
+}
+
+// Wall in the vertical plane A-B (outward normal n, thickness going inward) whose top follows
+// y0 + height(s), s = 0..1 along A-B: built as vertical strips with front, back and top faces.
+function profileWall(gb, A, B, nx, nz, y0, height, thick, seg) {
+  const P = (s, y, o) => [A[0] + (B[0] - A[0]) * s - nx * o, y, A[1] + (B[1] - A[1]) * s - nz * o];
+  const L = Math.hypot(B[0] - A[0], B[1] - A[1]);
+  for (let k = 0; k < seg; k++) {
+    const s0 = k / seg, s1 = (k + 1) / seg, h0 = y0 + height(s0), h1 = y0 + height(s1);
+    gb.quad(P(s0, y0, 0), P(s1, y0, 0), P(s1, h1, 0), P(s0, h0, 0), [nx, 0, nz], [s0 * L, 0, s1 * L, 0, s1 * L, h1 - y0, s0 * L, h0 - y0], PART.solid);
+    gb.quad(P(s0, y0, thick), P(s1, y0, thick), P(s1, h1, thick), P(s0, h0, thick), [-nx, 0, -nz], [s0 * L, 0, s1 * L, 0, s1 * L, h1 - y0, s0 * L, h0 - y0], PART.solid);
+    gb.quad(P(s0, h0, 0), P(s1, h1, 0), P(s1, h1, thick), P(s0, h0, thick), [0, 1, 0], [0, 0, 1, 0, 1, 1, 0, 1], PART.solid);
+  }
+  const ex = (B[0] - A[0]) / L, ez = (B[1] - A[1]) / L;
+  for (const [s, sg] of [[0, -1], [1, 1]]) {
+    const h = y0 + height(s);
+    gb.quad(P(s, y0, 0), P(s, y0, thick), P(s, h, thick), P(s, h, 0), [ex * sg, 0, ez * sg], [0, 0, thick, 0, thick, h - y0, 0, h - y0], PART.solid);
+  }
 }
 
 // ---------- condos: slab, wave, stepped and tiered variants ----------
@@ -1145,8 +1279,9 @@ function houseMassing(gb, b, ry, base, wallTop, rng) {
     const m = part(0.5, side), k = part(0.5, -side);
     walls(rectLoop(m.x, m.z, m.w, m.d), wallTop);
     walls(rectLoop(k.x, k.z, k.w, k.d), wallTop + 1.4);
-    roofRect(gb, b, m.x, m.z, m.w, m.d, wallTop, type === 'flat' ? 'flat' : 'hip');
-    roofRect(gb, b, k.x, k.z, k.w, k.d, wallTop + 1.4, type === 'flat' ? 'flat' : 'hip');
+    const st = type === 'flat' || type === 'butterfly' ? type : 'hip';
+    roofRect(gb, b, m.x, m.z, m.w, m.d, wallTop, st);
+    roofRect(gb, b, k.x, k.z, k.w, k.d, wallTop + 1.4, st);
   } else if (v === 'tower') {
     walls(rectLoop(x, z, w, d), wallTop);
     roof(gb, b, wallTop, rng);
@@ -1169,12 +1304,67 @@ function houseMassing(gb, b, ry, base, wallTop, rng) {
   setFor(gb, b);
 }
 
+// Front of a house: the street-facing wall plane, its frame and how far the lot runs to the street.
+// u runs along the front (t*), the outward normal is n*. The porch sits at u = +0.18*along, the
+// garage at u = -0.22*along (the 3D kit and the yard both use these).
+export function houseFront(b) {
+  const face = b.facing || 's';
+  const nx = face === 'e' ? 1 : face === 'w' ? -1 : 0, nz = face === 's' ? 1 : face === 'n' ? -1 : 0;
+  const half = nx ? b.w / 2 : b.d / 2, along = nx ? b.d : b.w;
+  const fx = b.x + nx * half, fz = b.z + nz * half, tx = -nz, tz = nx;
+  let setback = 6;
+  if (b.lot) {
+    const [x0, z0, x1, z1] = b.lot;
+    setback = nx > 0 ? x1 - fx : nx < 0 ? fx - x0 : nz > 0 ? z1 - fz : fz - z0;
+  }
+  return { nx, nz, tx, tz, fx, fz, half, along, setback, ry: b.stilts ? b.y0 + 2.6 : b.y0, doorU: along * 0.18, garageU: -along * 0.22 };
+}
+
+// Row of round arches on piers in the vertical plane through A-B (outward normal n), from y0 to
+// yTop: piers, arch spandrels with thickness and soffits, and a top band. Arch spandrels are built
+// as vertical strips under the semicircle (no triangulation needed).
+export function arcadeFace(gb, ax, az, bx, bz, nx, nz, y0, yTop, bays, opts = {}) {
+  const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
+  const pw = opts.pier ?? 0.45, th = opts.thick ?? 0.35, band = opts.band ?? 0.35, seg = opts.seg ?? 8;
+  const rot = Math.atan2(uz, ux);
+  const P = (u, y, o) => [ax + ux * u + nx * o, y, az + uz * u + nz * o];
+  // piers
+  for (let i = 0; i <= bays; i++) {
+    const u = (L * i) / bays, c = Math.min(L - pw / 2, Math.max(pw / 2, u));
+    const p = P(c, y0, -th / 2);
+    gb.obox(p[0], y0, p[2], pw, yTop - y0, th, PART.solid, rot);
+  }
+  const bw = L / bays;
+  for (let i = 0; i < bays; i++) {
+    const u0 = i * bw + pw / 2, u1 = (i + 1) * bw - pw / 2, uc = (u0 + u1) / 2, r = (u1 - u0) / 2;
+    const yC = yTop - band, ys = Math.max(y0 + 1.6, yC - r);
+    const rr = yC - ys; // arch rise (elliptical when the opening is wide)
+    for (let k = 0; k < seg; k++) {
+      const a0 = Math.PI - (Math.PI * k) / seg, a1 = Math.PI - (Math.PI * (k + 1)) / seg;
+      const q0 = uc + Math.cos(a0) * r, q1 = uc + Math.cos(a1) * r, h0 = ys + Math.sin(a0) * rr, h1 = ys + Math.sin(a1) * rr;
+      // front and back faces of the spandrel strip
+      gb.quad(P(q0, h0, 0), P(q1, h1, 0), P(q1, yTop, 0), P(q0, yTop, 0), [nx, 0, nz], [q0, h0, q1, h1, q1, yTop, q0, yTop], PART.solid);
+      gb.quad(P(q0, h0, -th), P(q1, h1, -th), P(q1, yTop, -th), P(q0, yTop, -th), [-nx, 0, -nz], [q0, h0, q1, h1, q1, yTop, q0, yTop], PART.solid);
+      // soffit (underside of the arch)
+      const mx = (Math.cos(a0) + Math.cos(a1)) / 2, my = (Math.sin(a0) + Math.sin(a1)) / 2, ml = Math.hypot(mx, my) || 1;
+      const sn = [-ux * mx / ml, -my / ml, -uz * mx / ml];
+      gb.quad(P(q0, h0, 0), P(q1, h1, 0), P(q1, h1, -th), P(q0, h0, -th), sn, [0, 0, 1, 0, 1, 1, 0, 1], PART.solid);
+    }
+  }
+}
+
 function roof(gb, b, y, rng) { roofRect(gb, b, b.x, b.z, b.w, b.d, y, b.roof); }
 // pitched / flat roof over a rectangle of walls (w × d) centred at x, z; eaves overhang 0.5 m
 function roofRect(gb, b, x, z, W, D, y, type, pitch = 1) {
+  pitch *= b.roofPitch ?? 1;
+  if (type === 'butterfly') { butterflyRoof(gb, b, x, z, W, D, y); return; }
   const hw = W / 2 + 0.5, hd = D / 2 + 0.5;
   gb.setParams({ wall: b.roofColor || [0.6, 0.32, 0.22] });
-  if (type === 'flat') {
+  if (type === 'flat' && b.overhang) {
+    // mid-century: thin roof slab with a deep overhang and a white fascia
+    gb.setParams({ wall: b.trim || [0.95, 0.95, 0.93], mat: [b.mats?.[0] ?? 255, M.roofflat] });
+    gb.box(x, y, z, W + 2.2, 0.32, D + 2.2, PART.solid, PART.roof);
+  } else if (type === 'flat') {
     gb.setParams({ wall: b.wall, mat: [b.mats?.[0] ?? 255, M.roofflat] });
     gb.box(x, y, z, W + 0.3, 0.6, D + 0.3, PART.solid, PART.roof);
     // parapet coping
@@ -1214,6 +1404,27 @@ function roofRect(gb, b, x, z, W, D, y, type, pitch = 1) {
   }
   setFor(gb, b);
 }
+// Butterfly roof (MiMo): two planes falling to a valley along the long axis, deep eaves and a
+// closed white fascia all round.
+function butterflyRoof(gb, b, x, z, W, D, y) {
+  const alongX = W >= D, hw = W / 2 + 1.0, hd = D / 2 + 1.0, rh = Math.min(W, D) * 0.16 + 0.4, vy = y + 0.35;
+  // local frame: u along the valley, t across it
+  const P = (u, yy, t) => (alongX ? [x + u, yy, z + t] : [x + t, yy, z + u]);
+  const U = alongX ? hw : hd, T = alongX ? hd : hw;
+  gb.setParams({ wall: b.roofColor || [0.86, 0.86, 0.84] });
+  for (const s of [-1, 1]) gb.poly([P(-U, vy, 0), P(U, vy, 0), P(U, y + rh, s * T), P(-U, y + rh, s * T)], PART.roof);
+  gb.setParams({ wall: b.trim || [0.95, 0.95, 0.93] });
+  const n = (nu, nt) => (alongX ? [nu, 0, nt] : [nt, 0, nu]);
+  for (const s of [-1, 1]) {
+    // long fascia at t = s*T
+    gb.quad(P(-U, y, s * T), P(U, y, s * T), P(U, y + rh, s * T), P(-U, y + rh, s * T), n(0, s), [0, 0, 2 * U, 0, 2 * U, rh, 0, rh], PART.solid);
+    // end fascia at u = s*U: the V profile as two quads
+    for (const t of [-1, 1]) gb.quad(P(s * U, y, 0), P(s * U, y, t * T), P(s * U, y + rh, t * T), P(s * U, vy, 0), n(s, 0), [0, 0, T, 0, T, rh, 0, 0.35], PART.solid);
+  }
+  gb.cap(rectLoop(x, z, alongX ? hw * 2 : hd * 2, alongX ? hd * 2 : hw * 2), y, false, PART.solid);
+  setFor(gb, b);
+}
+
 function triWall(gb, a, b2, c, n) {
   const i0 = gb.vertex(a[0], a[1], a[2], n[0], n[1], n[2], 0, 50, PART.solid);
   const i1 = gb.vertex(b2[0], b2[1], b2[2], n[0], n[1], n[2], 1, 50, PART.solid);
@@ -1265,7 +1476,13 @@ export function buildDetail(gb, b, kit = 0, kitLevel = kit) {
     gb.box(b.x, yTop + 0.25, b.z, 4, 0.03, 0.6, PART.plain);
     setFor(gb, b);
   }
-  if ((b.awning || (b.shops && b.h < 30)) && kitLevel < 2) { // the full kit gives every shop its own awning
+  // shop strips: a dark board behind each lit shop-name sign
+  for (const sg of shopSigns(b)) {
+    gb.setParams({ wall: [0.08, 0.08, 0.09], mat: [255, 255] });
+    gb.obox(sg.x + sg.nx * 0.08, sg.y - 0.05, sg.z + sg.nz * 0.08, sg.nx ? 0.16 : sg.w + 0.3, sg.h + 0.1, sg.nx ? sg.w + 0.3 : 0.16, PART.solid);
+    setFor(gb, b);
+  }
+  if ((b.awning || (b.shops && b.h < 30)) && kitLevel < 2 && !shopUnits(b)?.arcade) { // the full kit gives every shop its own awning
     const cols = [[0.85, 0.15, 0.2], [0.1, 0.5, 0.45], [0.95, 0.75, 0.2], [0.15, 0.3, 0.6], [0.9, 0.45, 0.6], [0.2, 0.6, 0.3]];
     gb.setParams({ wall: rng.pick(cols) });
     const facing = b.facing || 'all';

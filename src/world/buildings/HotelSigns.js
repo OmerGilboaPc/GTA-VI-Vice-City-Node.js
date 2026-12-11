@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { NAMES } from '../../config/names.js';
 import { G } from '../../render/globals.js';
 import { GeoBuilder } from './GeoBuilder.js';
+import { shopSigns } from './BuildingFactory.js';
 
 const N = NAMES.hotels.length, AW = 2048, AH = 1024;
 const ROW = Math.floor(AH / N);                // horizontal names: left half, one row each
@@ -61,6 +62,41 @@ export function signMaterial() {
   return material;
 }
 
+// ---- shop-name signs (Calle Sol): backlit channel letters, a separate atlas of NAMES.shops in
+// two columns. Shares the shader and the on/off switch with the hotel signs.
+const SN = NAMES.shops.length, SW = 1024, SROWS = Math.ceil(SN / 2), SH = 1024, SROW = Math.floor(SH / SROWS);
+let shopMat = null;
+export const shopSignSettings = { enabled: true };
+function buildShopAtlas() {
+  const cv = document.createElement('canvas'); cv.width = SW; cv.height = SH;
+  const x = cv.getContext('2d');
+  x.fillStyle = '#000'; x.fillRect(0, 0, SW, SH);
+  x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.shadowColor = '#fff'; x.shadowBlur = 3;
+  NAMES.shops.forEach((name, i) => {
+    const c = i % 2, r = Math.floor(i / 2);
+    let size = SROW * 0.72;
+    const font = (sz) => `bold ${sz}px "Futura", "Century Gothic", "Trebuchet MS", sans-serif`;
+    x.font = font(size);
+    const w = x.measureText(name.toUpperCase()).width;
+    if (w > SW / 2 - 24) { size *= (SW / 2 - 24) / w; x.font = font(size); }
+    x.fillText(name.toUpperCase(), c * (SW / 2) + SW / 4, r * SROW + SROW / 2);
+  });
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+  return t;
+}
+export function shopSignMaterial() {
+  if (shopMat) return shopMat;
+  const hm = signMaterial();
+  shopMat = hm.clone();
+  shopMat.uniforms = { ...hm.uniforms, tAtlas: { value: buildShopAtlas() }, uOn: hm.uniforms.uOn };
+  return shopMat;
+}
+// width / height of a shop name's atlas cell
+export const SHOP_SIGN_ASPECT = (SW / 2) / SROW;
+
 // one quad with atlas uvs; p = centre, u = half-width axis, v = half-height axis
 function quad(P, UV, C, p, u, v, uv0, uv1, col) {
   const pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
@@ -105,7 +141,8 @@ export function buildChunkSigns(buildings, buildShell) {
       }
     }
   }
-  if (!I.length) return null;
+  const shops = shopSignSettings.enabled ? buildShopSigns(buildings) : null;
+  if (!I.length) return shops;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
@@ -114,5 +151,35 @@ export function buildChunkSigns(buildings, buildShell) {
   g.computeBoundingSphere();
   const m = new THREE.Mesh(g, signMaterial());
   m.name = 'hotel-signs'; m.renderOrder = 6;
+  if (!shops) return m;
+  const grp = new THREE.Group(); grp.add(m, shops);
+  return grp;
+}
+
+// merged lit name signs for the shop strips of a chunk (null if none)
+function buildShopSigns(buildings) {
+  const P = [], UV = [], C = [], I = [];
+  const col = new THREE.Color();
+  for (const b of buildings) {
+    if (b.shape !== 'box' || b.h > 14) continue;
+    for (const s of shopSigns(b)) {
+      col.setHex(s.neon);
+      // letters fill the board's height; narrow units squeeze the width a little
+      const h = s.h * 0.82, w = s.w - 0.1; // the atlas cell is stretched to the board (short names stay centred)
+      const p = [s.x + s.nx * 0.2, s.y + s.h / 2, s.z + s.nz * 0.2];
+      const c = s.name % 2, r = Math.floor(s.name / 2);
+      const v0 = 1 - ((r + 1) * SROW) / SH, v1 = 1 - (r * SROW) / SH;
+      I.push(...quad(P, UV, C, p, [-s.tx * w / 2, 0, -s.tz * w / 2], [0, h / 2, 0], [c * 0.5, v0], [c * 0.5 + 0.5, v1], col));
+    }
+  }
+  if (!I.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
+  g.setAttribute('scol', new THREE.Float32BufferAttribute(C, 3));
+  g.setIndex(I);
+  g.computeBoundingSphere();
+  const m = new THREE.Mesh(g, shopSignMaterial());
+  m.name = 'shop-signs'; m.renderOrder = 6;
   return m;
 }

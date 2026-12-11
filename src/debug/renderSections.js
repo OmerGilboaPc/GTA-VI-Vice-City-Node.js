@@ -2,7 +2,10 @@
 import * as THREE from 'three';
 import { M } from '../render/globals.js';
 import { kitStats } from '../world/buildings/FacadeDetail.js';
-import { houseVariant, decoHotels, warehouseVariant, condoVariant, officeVariant, officeSunshade, glassVariant } from '../world/buildings/BuildingFactory.js';
+import { houseVariant, decoHotels, warehouseVariant, condoVariant, officeVariant, officeSunshade, glassVariant, shopUnits } from '../world/buildings/BuildingFactory.js';
+import { yardBoundary, yardSettings } from '../world/buildings/HouseYard.js';
+import { shopSignSettings } from '../world/buildings/HotelSigns.js';
+import { NAMES } from '../config/names.js';
 import { signMaterial } from '../world/buildings/HotelSigns.js';
 export function registerRenderDebug(dbg, g) {
   const gr = dbg.section('Graphics');
@@ -58,12 +61,24 @@ export function registerRenderDebug(dbg, g) {
       let best = null, bd = Infinity;
       for (const b of g.world.chunkBuildings[g.world.chunkKey(p.x, p.z)] || []) { const d = Math.hypot(b.x - p.x, b.z - p.z); if (d < bd) { bd = d; best = b; } }
       if (!best) return '—';
-      const variant = best.shape === 'house' ? houseVariant(best) : best.shape === 'box' ? `${officeVariant(best)}${officeSunshade(best) ? ' + sunshades' : ''}` : best.shape === 'glass' ? `${glassVariant(best)} (was model ${best.glassFrom})` : best.shape === 'model' ? best.model.id : best.shape === 'deco' ? decoHotels(best).map((s) => `“${s.hotelName}” (${s.variant})`).join(' + ')
+      const S = shopUnits(best);
+      const strip = S && `shop strip · ${S.units.length} units${S.arcade ? ' · arcade' : ''} · ${S.units.map((u) => `${NAMES.shops[u.name]} (${u.parapet}${u.balcony ? ', balcony' : ''})`).join(', ')}`;
+      const variant = best.shape === 'house' ? `${best.houseStyle || 'classic'} ${houseVariant(best)} · ${best.roof} roof · yard: ${yardBoundary(best) ?? 'no lot'}` : strip ? strip : best.shape === 'box' ? `${officeVariant(best)}${officeSunshade(best) ? ' + sunshades' : ''}` : best.shape === 'glass' ? `${glassVariant(best)} (was model ${best.glassFrom})` : best.shape === 'model' ? best.model.id : best.shape === 'deco' ? decoHotels(best).map((s) => `“${s.hotelName}” (${s.variant})`).join(' + ')
         : best.shape === 'warehouse' ? warehouseVariant(best) : condoVariant(best) || '';
       return `${best.shape} ${variant} · ${best.h.toFixed(0)} m · ${Math.round(bd)} m away`;
     })
     .info('Towers', () => { let m = 0, gl = 0; for (const b of g.world.L.buildings) { if (b.shape === 'model') m++; else if (b.shape === 'glass') gl++; } return `${gl} procedural glass towers · ${m} model buildings`; })
-    .toggle('Neon hotel name signs', () => signMaterial().uniforms.uOn.value > 0, (v) => { signMaterial().uniforms.uOn.value = v ? 1 : 0; })
+    .toggle('Neon name signs (hotels & shops)', () => signMaterial().uniforms.uOn.value > 0, (v) => { signMaterial().uniforms.uOn.value = v ? 1 : 0; })
+    .toggle('Shop name signs (Calle Sol strips)', () => shopSignSettings.enabled, (v) => g.chunks.setYardsAndSigns(yardSettings.enabled, v))
+    .toggle('House yards (drives, walls, hedges, pool cages)', () => yardSettings.enabled, (v) => g.chunks.setYardsAndSigns(v, shopSignSettings.enabled))
+    .info('Houses & shops', () => {
+      const st = {}; let units = 0, arc = 0;
+      for (const b of g.world.L.buildings) {
+        if (b.shape === 'house') st[b.houseStyle || 'classic'] = (st[b.houseStyle || 'classic'] || 0) + 1;
+        const S = shopUnits(b); if (S) { units += S.units.length; if (S.arcade) arc++; }
+      }
+      return `${Object.entries(st).map(([k, v]) => `${v} ${k}`).join(' · ')} · ${units} storefronts (${arc} arcades)`;
+    })
     .info('Materials', () => g.materials?.ready ? `${g.materials.list.length} CC0 sets (Poly Haven)` : 'not loaded');
   gr.group('Shadows')
     .slider('Shadow normal bias', () => g.sky.sun.shadow.normalBias, (v) => { g.sky.sun.shadow.normalBias = v; }, { min: 0, max: 1.5, step: 0.05 })
