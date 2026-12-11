@@ -12,7 +12,7 @@ import { edgeWindows, edgePoint } from './facadeLayout.js';
 import { FACADE } from '../gen/lots.js';
 import { RNG } from '../../core/rng.js';
 import { MATERIAL_INDEX as MI } from '../materials/manifest.js';
-import { houseVariant } from './BuildingFactory.js';
+import { houseVariant, condoVariant } from './BuildingFactory.js';
 
 const AWNING = [[0.82, 0.16, 0.2], [0.1, 0.5, 0.45], [0.95, 0.75, 0.25], [0.16, 0.3, 0.6], [0.92, 0.5, 0.62], [0.2, 0.58, 0.32], [0.95, 0.95, 0.92]];
 const SHUTTER = [[0.15, 0.35, 0.3], [0.95, 0.95, 0.93], [0.2, 0.3, 0.5], [0.55, 0.75, 0.75], [0.45, 0.3, 0.22]];
@@ -172,7 +172,7 @@ export function addFacadeKit(gb, b, level, buildShell) {
   }
 
   // ---- balconies: glass railings on slab and wave condos ----
-  if (b.shape === 'slab' || b.shape === 'wave') {
+  if ((b.shape === 'slab' || b.shape === 'wave') && condoVariant(b) === 'classic') { // other variants draw their own parapets
     const floors = Math.floor((b.h - 5) / b.floorH);
     const stepF = full ? 1 : 2;
     for (let f = 1; f <= floors; f += stepF) {

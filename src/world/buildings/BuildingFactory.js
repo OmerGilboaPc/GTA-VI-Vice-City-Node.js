@@ -112,7 +112,9 @@ export function buildShell(gb, b) {
       for (let t = 0; t < tiers; t++) {
         const yt = y0 + H * [0.5, 0.75, 0.9, 1][t + (4 - tiers)] ;
         const top = t === tiers - 1 ? y0 + H : yt;
-        const loop = rectLoop(b.x, b.z, w, d);
+        const tv = condoVariant(b);
+        const ox = tv === 'offset' ? (b.w - w) / 2 * (hash01(b.seed, 55) < 0.5 ? -1 : 1) : 0, oz = tv === 'offset' ? (b.d - d) / 2 * (hash01(b.seed, 56) < 0.5 ? -1 : 1) : 0;
+        const loop = tv === 'rotated' && t > 0 ? chamferLoop(b.x, b.z, w, d, Math.min(w, d) * 0.29) : rectLoop(b.x + ox, b.z + oz, w, d);
         gb.setParams({ top: top - y0 - 0.8, gfH: t === 0 ? 5 : 0 });
         gb.walls(loop, yb, top, PART.facade, { convex: true, vBase: vb });
         gb.cap(loop, top, true, PART.roof);
@@ -122,6 +124,7 @@ export function buildShell(gb, b) {
       break;
     }
     case 'slab': {
+      if (condoVariant(b) !== 'classic') { const top = slabVariant(gb, b); crown(gb, b, top.loop, top.y, rng); break; }
       // balcony condo: core + continuous balcony slabs on the long faces
       const loop = rectLoop(b.x, b.z, b.w - 3.2, b.d - 3.2);
       gb.walls(loop, base, y0 + H, PART.facade, { convex: true, vBase: -3 });
@@ -137,6 +140,7 @@ export function buildShell(gb, b) {
       break;
     }
     case 'wave': {
+      if (condoVariant(b) !== 'classic') { waveVariant(gb, b); break; }
       const rx = b.w / 2 - 2.5, rz = b.d / 2 - 2.5;
       const core = ellipseLoop(b.x, b.z, rx, rz, 28);
       gb.walls(core, base, y0 + H, PART.facade, { convex: true, smooth: true, vBase: -3 });
@@ -156,19 +160,27 @@ export function buildShell(gb, b) {
     }
     case 'stepped': {
       // terraced pyramid stepping back toward one side
+      // variants: one-sided terraces (classic), symmetric ziggurat, or a pyramid stepping on both axes
+      const sv = condoVariant(b);
       const steps = Math.max(4, Math.floor(H / (b.floorH * 3)));
       const dir = rng.chance(0.5) ? 1 : -1;
       const along = b.w > b.d ? 'x' : 'z';
-      const full = along === 'x' ? b.w : b.d;
+      const full = along === 'x' ? b.w : b.d, other = along === 'x' ? b.d : b.w;
       let yb = base, vb = -3;
       for (let s = 0; s < steps; s++) {
         const top = y0 + (H * (s + 1)) / steps;
         const len = full * (1 - (s / steps) * 0.65);
-        const off = (full - len) / 2 * dir;
-        const loop = along === 'x' ? rectLoop(b.x + off, b.z, len, b.d) : rectLoop(b.x, b.z + off, b.w, len);
+        const off = sv === 'classic' ? (full - len) / 2 * dir : 0;
+        const wid = sv === 'pyramid' ? other * (1 - (s / steps) * 0.45) : other;
+        const loop = along === 'x' ? rectLoop(b.x + off, b.z, len, wid) : rectLoop(b.x, b.z + off, wid, len);
         gb.setParams({ top: top - y0 - 0.6 });
         gb.walls(loop, yb, top, PART.facade, { convex: true, vBase: vb });
         gb.cap(loop, top, true, s === steps - 1 ? PART.roof : PART.planter);
+        if (s < steps - 1) { // terrace railing around the planted step
+          gb.setParams({ wall: lightenTrim(b) });
+          gb.walls(loop, top, top + 1.0, PART.solid, { convex: true });
+          setFor(gb, b);
+        }
         vb += top - yb; yb = top;
       }
       break;
@@ -377,6 +389,113 @@ function falseFront(gb, b, w, d) {
   gb.setParams({ wall: b.trim || [0.95, 0.95, 0.93] });
   for (const [cx, cz, L, alongZ] of faces) gb.obox(cx, y + (kind === 2 ? 1.2 : kind === 1 ? 0.7 : 0.9), cz, alongZ ? 0.45 : L + 0.5, 0.12, alongZ ? L + 0.5 : 0.45, PART.solid);
   setFor(gb, b);
+}
+
+// ---------- condos: slab, wave, stepped and tiered variants ----------
+const lightenTrim = (b) => (b.trim || [0.95, 0.95, 0.93]).map((v) => Math.min(1, v + (1 - v) * 0.5));
+export function condoVariant(b) {
+  const v = hash01(b.seed, 50);
+  switch (b.shape) {
+    case 'slab': return v < 0.3 ? 'classic' : v < 0.55 ? 'staggered' : v < 0.8 ? 'roundend' : 'setback';
+    // (the twist turns an elongated ring around the core, so it needs a near-round plan)
+    case 'wave': return v < 0.3 ? 'classic' : v < 0.55 ? (Math.abs(b.w - b.d) < 6 ? 'twist' : 'pinwheel') : v < 0.8 ? 'pinwheel' : 'tapered';
+    case 'stepped': return v < 0.35 ? 'classic' : v < 0.7 ? 'ziggurat' : 'pyramid';
+    case 'tiered': return v < 0.35 ? 'classic' : v < 0.7 ? 'rotated' : 'offset';
+    default: return null;
+  }
+}
+// balcony slab and its solid white parapet
+function balcony(gb, b, loop, y, smooth = false) {
+  gb.setParams({ wall: b.trim || [0.95, 0.95, 0.93] });
+  slabRing(gb, loop, y - 0.3, y, PART.slab);
+  gb.setParams({ wall: lightenTrim(b) });
+  gb.walls(loop, y, y + 1.0, PART.solid, { convex: true, smooth });
+  setFor(gb, b);
+}
+
+// Slab condos: staggered balconies, stadium-shaped (rounded ends) plan, or a setback top
+function slabVariant(gb, b) {
+  const v = condoVariant(b), y0 = b.y0, H = b.h, fh = b.floorH, base = y0 - 3, x = b.x, z = b.z;
+  const floors = Math.floor((H - 5) / fh), alongX = b.w >= b.d;
+  if (v === 'roundend') {
+    const r = Math.min(b.w, b.d) * 0.45;
+    const core = roundedRectLoop(x, z, b.w - 3.2, b.d - 3.2, Math.max(0.5, r - 1.6), 6);
+    gb.walls(core, base, y0 + H, PART.facade, { convex: true, smooth: true, vBase: -3 });
+    gb.cap(core, y0 + H, true, PART.roof);
+    const outer = roundedRectLoop(x, z, b.w, b.d, r, 6);
+    for (let f = 1; f < floors; f++) balcony(gb, b, outer, y0 + 5 + (f - 1) * fh, true);
+    return { loop: core, y: y0 + H };
+  }
+  if (v === 'setback') {
+    const yS = y0 + 5 + Math.floor(floors * 0.7) * fh;
+    const lw = b.w - 3.2, ld = b.d - 3.2, uw = alongX ? lw * 0.75 : lw * 0.8, ud = alongX ? ld * 0.8 : ld * 0.75;
+    const low = rectLoop(x, z, lw, ld), up = rectLoop(x, z, uw, ud);
+    gb.walls(low, base, yS, PART.facade, { convex: true, vBase: -3 });
+    gb.cap(low, yS, true, PART.roof);
+    gb.walls(up, yS, y0 + H, PART.facade, { convex: true, vBase: yS - y0 });
+    gb.cap(up, y0 + H, true, PART.roof);
+    for (let f = 1; f < floors; f++) {
+      const y = y0 + 5 + (f - 1) * fh;
+      balcony(gb, b, y < yS ? rectLoop(x, z, b.w, b.d) : rectLoop(x, z, uw + 3.2, ud + 3.2), y);
+    }
+    gb.setParams({ wall: lightenTrim(b) });
+    gb.walls(rectLoop(x, z, b.w, b.d), yS, yS + 1.0, PART.solid, { convex: true }); // roof-terrace rail
+    setFor(gb, b);
+    return { loop: up, y: y0 + H };
+  }
+  // staggered: balconies shift back and forth along the long side, floor by floor
+  const core = rectLoop(x, z, b.w - 3.2, b.d - 3.2);
+  gb.walls(core, base, y0 + H, PART.facade, { convex: true, vBase: -3 });
+  gb.cap(core, y0 + H, true, PART.roof);
+  for (let f = 1; f < floors; f++) {
+    // each floor's balcony covers 60% of the length, wrapping one end; the end swaps floor by floor
+    const full = alongX ? b.w : b.d, L = full * 0.6, sh = (f % 2 ? 1 : -1) * (full - L) / 2;
+    const loop = alongX ? rectLoop(x + sh, z, L, b.d) : rectLoop(x, z + sh, b.w, L);
+    balcony(gb, b, loop, y0 + 5 + (f - 1) * fh);
+  }
+  return { loop: core, y: y0 + H };
+}
+
+// Wave condos: twisting, pinwheel (balconies alternate direction in groups of floors) or tapering
+function waveVariant(gb, b) {
+  const v = condoVariant(b), y0 = b.y0, H = b.h, fh = b.floorH, base = y0 - 3, x = b.x, z = b.z;
+  const rx = b.w / 2 - 2.5, rz = b.d / 2 - 2.5, floors = Math.floor((H - 5) / fh);
+  if (v === 'tapered') {
+    // core in segments that shrink with height; balconies follow
+    const seg = 4 * fh;
+    let yb = base;
+    for (let k = 0; yb < y0 + H - 0.1; k++) {
+      const yt = Math.min(y0 + H, (k === 0 ? y0 : yb) + seg), s = 1 - 0.3 * ((Math.max(yb, y0) - y0) / H);
+      const core = ellipseLoop(x, z, rx * s, rz * s, 28);
+      gb.walls(core, yb, yt, PART.facade, { convex: true, smooth: true, vBase: yb - y0 });
+      gb.cap(core, yt, true, PART.roof);
+      yb = yt;
+    }
+    for (let f = 0; f < floors; f++) {
+      const y = y0 + 5 + f * fh, s = 1 - 0.3 * ((y - y0) / H);
+      balcony(gb, b, ellipseLoop(x, z, rx * s + 2.2, rz * s + 2.2, 24), y, true);
+    }
+    return;
+  }
+  const core = ellipseLoop(x, z, rx, rz, 28);
+  gb.walls(core, base, y0 + H, PART.facade, { convex: true, smooth: true, vBase: -3 });
+  gb.cap(core, y0 + H, true, PART.roof);
+  const turn = (hash01(b.seed, 51) < 0.5 ? -1 : 1) * (0.05 + hash01(b.seed, 52) * 0.04);
+  for (let f = 0; f < floors; f++) {
+    const y = y0 + 5 + f * fh;
+    let ring;
+    if (v === 'twist') {
+      // balconies extend along a slowly rotating axis: a corkscrew silhouette
+      // (an elongated ellipse turned a little more on each floor; the short axis stays tight to the core)
+      const m = Math.max(rx, rz);
+      ring = ellipseLoop(x, z, m + 3.8, m + 1.3, 28, f * turn);
+    } else {
+      // pinwheel: every three floors the deep side of the balconies swings a quarter turn around the tower
+      const g = Math.floor(f / 3) % 4, a = g * Math.PI / 2, o = Math.min(2.8, Math.min(rx, rz) * 0.1 + 1.2);
+      ring = ellipseLoop(x + Math.cos(a) * o, z + Math.sin(a) * o, rx + 1.2 + o, rz + 1.2 + o, 28);
+    }
+    balcony(gb, b, ring, y, true);
+  }
 }
 
 // ---------- rounded & oval towers ----------

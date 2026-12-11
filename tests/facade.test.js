@@ -105,3 +105,28 @@ describe('rounded towers and warehouses', () => {
     expect(seen.size).toBe(4);
   });
 });
+
+describe('condos and terraced towers', () => {
+  it('use every slab, wave, stepped and tiered variant and build sound, deterministic shells', async () => {
+    const { condoVariant } = await import('../src/world/buildings/BuildingFactory.js');
+    const want = { slab: ['classic', 'staggered', 'roundend', 'setback'], wave: ['classic', 'twist', 'pinwheel', 'tapered'], stepped: ['classic', 'ziggurat', 'pyramid'], tiered: ['classic', 'rotated', 'offset'] };
+    const seen = {};
+    for (const b of w.L.buildings.filter((b) => want[b.shape])) {
+      const v = condoVariant(b);
+      expect(want[b.shape]).toContain(v);
+      (seen[b.shape] ||= new Set()).add(v);
+      if (v === 'twist') expect(Math.abs(b.w - b.d)).toBeLessThan(6);
+      const a = new GeoBuilder(); a.edges = []; buildShell(a, b);
+      const c = new GeoBuilder(); buildShell(c, b);
+      expect(a.idx.length).toBe(c.idx.length);
+      expect(a.edges.length).toBeGreaterThan(0);
+      expect(a.pos.every(Number.isFinite)).toBe(true);
+      // nothing pokes far out of the lot (balconies may overhang a few metres)
+      for (let i = 0; i < a.pos.length; i += 3) {
+        expect(Math.abs(a.pos[i] - b.x)).toBeLessThan(b.w / 2 + 5);
+        expect(Math.abs(a.pos[i + 2] - b.z)).toBeLessThan(b.d / 2 + 5);
+      }
+    }
+    for (const [shape, list] of Object.entries(want)) expect([...seen[shape]].sort()).toEqual([...list].sort());
+  });
+});
