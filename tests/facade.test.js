@@ -130,3 +130,43 @@ describe('condos and terraced towers', () => {
     for (const [shape, list] of Object.entries(want)) expect([...seen[shape]].sort()).toEqual([...list].sort());
   });
 });
+
+describe('glass towers and box offices', () => {
+  it('build every glass tower variant inside its lot, deterministically', async () => {
+    const { glassVariant, GLASS_VARIANTS } = await import('../src/world/buildings/BuildingFactory.js');
+    const seen = new Set();
+    for (const b of w.L.buildings.filter((b) => b.shape === 'glass')) {
+      const v = glassVariant(b); expect(GLASS_VARIANTS).toContain(v); seen.add(v);
+      expect(b.w).toBeLessThanOrEqual(b.lotW + 1e-6); expect(b.d).toBeLessThanOrEqual(b.lotD + 1e-6);
+      const a = new GeoBuilder(); a.edges = []; buildShell(a, b);
+      const c = new GeoBuilder(); buildShell(c, b);
+      expect(a.idx.length).toBe(c.idx.length);
+      expect(a.edges.length).toBeGreaterThan(0);
+      expect(a.pos.every(Number.isFinite)).toBe(true);
+      for (let i = 0; i < a.pos.length; i += 3) {
+        expect(Math.abs(a.pos[i] - b.x)).toBeLessThan(b.w / 2 + 0.6);
+        expect(Math.abs(a.pos[i + 2] - b.z)).toBeLessThan(b.d / 2 + 0.6);
+      }
+    }
+    expect([...seen].sort()).toEqual([...GLASS_VARIANTS].sort());
+  });
+  it('give box offices every massing and keep the ground floor on the footprint', async () => {
+    const { officeVariant, officeSunshade, OFFICE_VARIANTS } = await import('../src/world/buildings/BuildingFactory.js');
+    const seen = new Set(); let sun = 0;
+    for (const b of w.L.buildings.filter((b) => b.shape === 'box' && b.h > 14)) {
+      const v = officeVariant(b); expect(OFFICE_VARIANTS).toContain(v); seen.add(v);
+      if (officeSunshade(b)) sun++;
+      const a = new GeoBuilder(); buildShell(a, b);
+      const d = new GeoBuilder(); buildDetail(d, b, 2);
+      expect(a.pos.every(Number.isFinite) && d.pos.every(Number.isFinite)).toBe(true);
+      // something reaches every lot corner at street level (podium lots and cut-corner plans excepted)
+      if (!(b.podiumH > 0 && b.h > 40) && !['twist', 'chamfer', 'octagon'].includes(v)) {
+        let hit = 0;
+        for (let i = 0; i < a.pos.length; i += 3) if (a.pos[i + 1] < b.y0 + 2 && Math.abs(Math.abs(a.pos[i] - b.x) - b.w / 2) < 0.05 && Math.abs(Math.abs(a.pos[i + 2] - b.z) - b.d / 2) < 0.05) hit++;
+        expect(hit).toBeGreaterThanOrEqual(4);
+      }
+    }
+    expect([...seen].sort()).toEqual([...OFFICE_VARIANTS].sort());
+    expect(sun).toBeGreaterThan(50);
+  });
+});

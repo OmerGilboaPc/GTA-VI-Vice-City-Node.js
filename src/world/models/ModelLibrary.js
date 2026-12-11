@@ -5,6 +5,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { MODELS } from './manifest.js';
+import { PROCEDURAL } from '../gen/modelLots.js';
+
+// low-poly prototypes are built procedurally as glass towers (see modelLots.PROCEDURAL): skip them
+const LOADED = MODELS.filter((m) => !PROCEDURAL.has(m.id));
 import { createModelBuildingMaterial } from '../../render/materials/modelBuilding.js';
 
 const MODE = { none: 0, dark: 1, glass: 2, emis: 3 };
@@ -28,7 +32,7 @@ export class ModelLibrary {
       return map.get(key);
     };
     let done = 0;
-    await Promise.all(MODELS.map(async (m) => {
+    await Promise.all(LOADED.map(async (m) => {
       const gltf = await loader.loadAsync(`${base}${m.id}.glb`);
       gltf.scene.updateMatrixWorld(true);
       const parts = [];
@@ -43,7 +47,7 @@ export class ModelLibrary {
         });
       });
       this.protos[m.id] = flatten(parts);
-      onProgress?.(++done / MODELS.length);
+      onProgress?.(++done / LOADED.length);
     }));
     this.tBase = packArray(baseImgs, texSize);
     this.tEmis = packArray(emisImgs, texSize);

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { WorldData } from '../src/world/WorldData.js';
 import { MODELS } from '../src/world/models/manifest.js';
-import { assignModels, fitModel, modelById } from '../src/world/gen/modelLots.js';
+import { assignModels, fitModel, modelById, PROCEDURAL } from '../src/world/gen/modelLots.js';
 import fs from 'node:fs';
 
 describe('model buildings', () => {
@@ -12,11 +12,15 @@ describe('model buildings', () => {
     for (const m of MODELS) expect(fs.existsSync(`public/models/${m.id}.glb`)).toBe(true);
   });
 
-  it('places a few hundred models across the city core', () => {
-    const ids = new Set(placed.map((b) => b.model.id));
-    console.log('model buildings', placed.length, 'prototypes used', ids.size);
-    expect(placed.length).toBeGreaterThan(250);
+  it('places a few hundred prototype lots across the city core (low-poly ones become glass towers)', () => {
+    const glass = w.L.buildings.filter((b) => b.shape === 'glass');
+    const ids = new Set([...placed.map((b) => b.model.id), ...glass.map((b) => b.glassFrom)]);
+    console.log('model buildings', placed.length, 'glass towers', glass.length, 'prototypes used', ids.size);
+    expect(placed.length + glass.length).toBeGreaterThan(250);
+    expect(glass.length).toBeGreaterThan(200);
     expect(ids.size).toBeGreaterThan(12);
+    for (const b of placed) expect(PROCEDURAL.has(b.model.id)).toBe(false);
+    for (const b of glass) { expect(PROCEDURAL.has(b.glassFrom)).toBe(true); expect(b.model).toBeUndefined(); }
     expect(placed.filter((b) => b.model.id === 'sail_hotel').length).toBe(1);
   });
 

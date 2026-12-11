@@ -12,7 +12,7 @@ import { edgeWindows, edgePoint } from './facadeLayout.js';
 import { FACADE } from '../gen/lots.js';
 import { RNG } from '../../core/rng.js';
 import { MATERIAL_INDEX as MI } from '../materials/manifest.js';
-import { houseVariant, condoVariant } from './BuildingFactory.js';
+import { houseVariant, condoVariant, officeSunshade } from './BuildingFactory.js';
 
 const AWNING = [[0.82, 0.16, 0.2], [0.1, 0.5, 0.45], [0.95, 0.75, 0.25], [0.16, 0.3, 0.6], [0.92, 0.5, 0.62], [0.2, 0.58, 0.32], [0.95, 0.95, 0.92]];
 const SHUTTER = [[0.15, 0.35, 0.3], [0.95, 0.95, 0.93], [0.2, 0.3, 0.5], [0.55, 0.75, 0.75], [0.45, 0.3, 0.22]];
@@ -48,6 +48,7 @@ export function addFacadeKit(gb, b, level, buildShell) {
   const full = level >= 2;
   const set = (wall, mat = [wallMat[0], 255]) => gb.setParams({ wall, mat });
   let awnings = 0;
+  const sunshade = officeSunshade(b);
 
   for (const e of edges) {
     const st = e.p.style;
@@ -74,7 +75,7 @@ export function addFacadeKit(gb, b, level, buildShell) {
       const sp = e.p.spacing, uMin = Math.min(e.uA, e.uB), uMax = Math.max(e.uA, e.uB);
       const v0 = Math.max(e.p.gfH, e.vBase + 0.2), v1 = Math.min(e.p.top - 0.4, e.vBase + (e.y1 - e.y0));
       if (v1 - v0 > 2) {
-        const every = full ? 1 : 2;
+        const every = (full ? 1 : 2) * (b.h > 60 ? 2 : 1); // tall towers: every other mullion (reads the same at height)
         let k = 0;
         for (let u = Math.ceil(uMin / sp) * sp; u <= uMax + 1e-3; u += sp, k++) {
           if (k % every) continue;
@@ -88,8 +89,19 @@ export function addFacadeKit(gb, b, level, buildShell) {
       }
     }
 
+    // ---- office brise-soleil: horizontal louvres over every window row ----
+    if (sunshade && !curved && (st === FACADE.punched || st === FACADE.ribbon)) {
+      set([0.8, 0.81, 0.82], NOMAT);
+      const rows = new Map();
+      for (const w of wins) if (!w.ground) rows.set(w.row, w);
+      for (const w of rows.values()) {
+        edgeBox(gb, e, edgePoint(e, (e.uA + e.uB) / 2, w.v1 + 0.12, 0.5), e.L + 0.2, 0.07, 1.0, PART.metal, !full);
+        if (full) edgeBox(gb, e, edgePoint(e, (e.uA + e.uB) / 2, w.v1 + 0.5, 0.35), e.L + 0.2, 0.07, 0.7, PART.metal);
+      }
+    }
+
     // ---- MiMo ribbon windows: continuous eyebrow ledge over every row ----
-    if (st === FACADE.ribbon && !curved) {
+    if (st === FACADE.ribbon && !curved && !sunshade) {
       set(trim);
       const rows = new Map();
       for (const w of wins) if (!w.ground) rows.set(w.row, w);

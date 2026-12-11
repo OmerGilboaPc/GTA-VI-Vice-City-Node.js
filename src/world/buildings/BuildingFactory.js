@@ -99,6 +99,7 @@ export function buildShell(gb, b) {
       if (b.shape === 'box') {
         const top = boxVariant(gb, b, tw, td, ty0, rng);
         crown(gb, b, top.loop, top.y, rng);
+        if (b.h > 14 && officeVariant(b) !== 'penthouse' && !officeHelipad(b)) officeRoof(gb, b, top.loop, top.y, rng);
         break;
       }
       const rr = b.shape === 'rounded' ? rng.float(0.18, 0.4) : 0;
@@ -106,6 +107,7 @@ export function buildShell(gb, b) {
       crown(gb, b, top.loop, top.y, rng);
       break;
     }
+    case 'glass': glassTower(gb, b, rng); break;
     case 'tiered': {
       const tiers = rng.int(2, 4);
       let w = b.w, d = b.d, yb = base, vb = -3;
@@ -253,13 +255,57 @@ function crown(gb, b, loop, yTop, rng) {
 // ---------- shape variants ----------
 // Plain rectangular boxes (midrises and towers) get one of several massings. Returns the top
 // loop and height for the crown.
+// Which massing a box building gets (w, d: the tower's plan above any podium).
+function officeKind(b, w, d) {
+  const H = b.h, fh = b.floorH, v = hash01(b.seed, 2), mn = Math.min(w, d);
+  if (H <= 14) return v < 0.3 && mn >= 10 ? 'chamfered shop' : 'shopfront';
+  if (H <= 32) {
+    const floors = Math.floor(H / fh);
+    if (v < 0.18 && floors >= 3 && mn >= 12) return 'penthouse';
+    if (v < 0.34 && mn >= 10) return 'chamfer';
+    if (v < 0.48 && mn >= 10) return 'corner tower';
+    if (v < 0.62 && mn >= 10 && floors >= 2) return 'bays';
+    if (v < 0.76 && mn >= 18 && floors >= 3) return 'courtyard';
+    if (v < 0.88 && mn >= 12) return 'glass corner';
+    return 'plain';
+  }
+  if (v < 0.2) return 'setbacks';
+  if (v < 0.38) return 'octagon';
+  if (v < 0.54) return 'taper';
+  if (v < 0.7 && H > 60) return 'twist';
+  if (v < 0.82 && mn >= 14) return 'notched';
+  if (v < 0.92 && mn >= 12) return 'glass corner';
+  return 'plain';
+}
+// the tower plan above a podium, exactly as buildShell draws it
+function boxPlan(b) {
+  const rng = new RNG(b.seed + 11), podium = b.podiumH > 0 && b.h > 40;
+  const w = podium ? b.w * rng.float(0.6, 0.8) : b.w, d = podium ? b.d * rng.float(0.6, 0.8) : b.d;
+  return { w, d };
+}
+export const OFFICE_VARIANTS = ['penthouse', 'chamfer', 'corner tower', 'bays', 'courtyard', 'glass corner', 'plain', 'setbacks', 'octagon', 'taper', 'twist', 'notched'];
+export function officeVariant(b) {
+  if (b.shape !== 'box') return null;
+  if (!b._ov) { const p = boxPlan(b); b._ov = officeKind(b, p.w, p.d); }
+  return b._ov;
+}
+// punched / ribbon offices with horizontal brise-soleil louvres (drawn by the facade kit)
+export function officeSunshade(b) {
+  return b.shape === 'box' && b.h > 14 && (b.facade === FACADE.punched || b.facade === FACADE.ribbon) && hash01(b.seed, 12) < 0.4;
+}
+// cross plan: every corner recessed by n
+function crossLoop(x, z, w, d, n) {
+  const hw = w / 2, hd = d / 2;
+  return [[-hw + n, -hd], [hw - n, -hd], [hw - n, -hd + n], [hw, -hd + n], [hw, hd - n], [hw - n, hd - n], [hw - n, hd], [-hw + n, hd], [-hw + n, hd - n], [-hw, hd - n], [-hw, -hd + n], [-hw + n, -hd + n]].map(([a, c]) => [x + a, z + c]);
+}
+
 function boxVariant(gb, b, w, d, yb, rng) {
   const y0 = b.y0, H = b.h, x = b.x, z = b.z, fh = b.floorH;
-  const v = hash01(b.seed, 2), mn = Math.min(w, d);
+  const mn = Math.min(w, d), kind = officeKind(b, w, d);
   const top = (loop, y) => ({ loop, y });
   if (H <= 14) {
     // ---- low shop strips: decorative false fronts, some with a chamfered corner ----
-    const chamfer = v < 0.3 && mn >= 10;
+    const chamfer = kind === 'chamfered shop';
     const loop = chamfer ? chamferLoop(x, z, w, d, mn * 0.2, 1 << Math.floor(hash01(b.seed, 6) * 4)) : rectLoop(x, z, w, d);
     storey(gb, b, loop, yb, y0 + H);
     if (!chamfer) falseFront(gb, b, w, d);
@@ -267,8 +313,7 @@ function boxVariant(gb, b, w, d, yb, rng) {
   }
   if (H <= 32) {
     // ---- midrise ----
-    const floors = Math.floor(H / fh);
-    if (v < 0.25 && floors >= 3 && mn >= 12) {
+    if (kind === 'penthouse') {
       // penthouse: top floor set back behind a terrace with a parapet
       const yT = y0 + H - fh;
       const main = rectLoop(x, z, w, d);
@@ -286,14 +331,14 @@ function boxVariant(gb, b, w, d, yb, rng) {
       setFor(gb, b);
       return top(pent, y0 + H);
     }
-    if (v < 0.48 && mn >= 10) {
+    if (kind === 'chamfer') {
       // chamfered street corner(s)
       const mask = hash01(b.seed, 5) < 0.5 ? 1 << Math.floor(hash01(b.seed, 6) * 4) : 15;
       const loop = chamferLoop(x, z, w, d, mn * 0.2, mask);
       storey(gb, b, loop, yb, y0 + H);
       return top(loop, y0 + H);
     }
-    if (v < 0.68 && mn >= 10) {
+    if (kind === 'corner tower') {
       // corner tower rising above the roofline (Mediterranean / Deco revival)
       storey(gb, b, rectLoop(x, z, w, d), yb, y0 + H);
       const c = Math.floor(hash01(b.seed, 7) * 4), sx = c & 1 ? 1 : -1, sz = c & 2 ? 1 : -1;
@@ -308,7 +353,7 @@ function boxVariant(gb, b, w, d, yb, rng) {
       if (hash01(b.seed, 8) < 0.5) roofRect(gb, b, tx, tz, ts, ts, tH + 0.6, 'hip', 1.4);
       return top(rectLoop(x, z, w, d), y0 + H);
     }
-    if (v < 0.85 && mn >= 10 && floors >= 2) {
+    if (kind === 'bays') {
       // projecting bay windows running up the long faces
       storey(gb, b, rectLoop(x, z, w, d), yb, y0 + H);
       const alongX = w >= d, L = alongX ? w : d, n = L > 24 ? 2 : 1;
@@ -321,12 +366,14 @@ function boxVariant(gb, b, w, d, yb, rng) {
       }
       return top(rectLoop(x, z, w, d), y0 + H);
     }
+    if (kind === 'courtyard') return officeCourtyard(gb, b, w, d, yb);
+    if (kind === 'glass corner') return glassCorner(gb, b, w, d, yb);
     const loop = rectLoop(x, z, w, d);
     storey(gb, b, loop, yb, y0 + H);
     return top(loop, y0 + H);
   }
   // ---- tower ----
-  if (v < 0.24) {
+  if (kind === 'setbacks') {
     // wedding-cake setbacks
     const tiers = H > 90 ? 3 : 2, fr = tiers === 3 ? [0.62, 0.85, 1] : [0.7, 1];
     let tb = yb, tw = w, td = d, loop;
@@ -338,13 +385,13 @@ function boxVariant(gb, b, w, d, yb, rng) {
     }
     return top(loop, y0 + H);
   }
-  if (v < 0.46) {
+  if (kind === 'octagon') {
     // octagonal plan: all four corners cut
     const loop = chamferLoop(x, z, w, d, mn * 0.22, 15);
     storey(gb, b, loop, yb, y0 + H);
     return top(loop, y0 + H);
   }
-  if (v < 0.66) {
+  if (kind === 'taper') {
     // tapering shaft: every few floors the plan shrinks a little
     const seg = Math.max(3, Math.round(H / fh / 8)) * fh;
     let tb = yb, loop;
@@ -357,7 +404,7 @@ function boxVariant(gb, b, w, d, yb, rng) {
     }
     return top(loop, y0 + H);
   }
-  if (v < 0.84 && H > 60) {
+  if (kind === 'twist') {
     // twisting tower: square floor plates rotating up the height
     const s = mn * 0.72, segF = 2, seg = segF * fh, turn = (hash01(b.seed, 9) < 0.5 ? -1 : 1) * (0.35 + hash01(b.seed, 10) * 0.2);
     let tb = yb, loop;
@@ -369,9 +416,106 @@ function boxVariant(gb, b, w, d, yb, rng) {
     }
     return top(loop, y0 + H);
   }
+  if (kind === 'notched') {
+    // cross plan above a full-footprint lobby: every corner recessed for the full height
+    const lob = y0 + 5.4;
+    storey(gb, b, rectLoop(x, z, w, d), yb, lob);
+    const loop = crossLoop(x, z, w, d, mn * 0.2);
+    gb.walls(loop, lob, y0 + H, PART.facade, { vBase: lob - y0 });
+    gb.cap(loop, y0 + H, true, PART.roof);
+    return top(rectLoop(x, z, w - mn * 0.4, d - mn * 0.4), y0 + H);
+  }
+  if (kind === 'glass corner') return glassCorner(gb, b, w, d, yb);
   const loop = rectLoop(x, z, w, d);
   storey(gb, b, loop, yb, y0 + H);
   return top(loop, y0 + H);
+}
+
+// Office with one corner cut out of the plan and filled by a full-height glass curtain-wall
+// prism that rises a little above the roof.
+function glassCorner(gb, b, w, d, yb) {
+  const y0 = b.y0, H = b.h, x = b.x, z = b.z, hw = w / 2, hd = d / 2;
+  const c = Math.floor(hash01(b.seed, 13) * 4), sx = c & 1 ? 1 : -1, sz = c & 2 ? 1 : -1;
+  const cw = Math.min(10, w * 0.34), cd = Math.min(10, d * 0.34);
+  // L-shaped main block (the footprint minus the corner)
+  const main = [[-hw, -hd], [hw, -hd], [hw, hd - cd], [hw - cw, hd - cd], [hw - cw, hd], [-hw, hd]].map(([a, e]) => [x + a * sx, z + e * sz]);
+  gb.walls(main, yb, y0 + H, PART.facade, { vBase: yb - y0 });
+  gb.cap(main, y0 + H, true, PART.roof);
+  const cl = rectLoop(x + sx * (hw - cw / 2), z + sz * (hd - cd / 2), cw, cd);
+  gb.setParams({ style: FACADE.curtain, spacing: 1.6, wall: [0.72, 0.74, 0.77] });
+  storey(gb, b, cl, yb, y0 + H + Math.min(4, b.floorH));
+  setFor(gb, b);
+  return { loop: rectLoop(x - sx * cw / 2, z - sz * cd / 2, w - cw, d - cd), y: y0 + H };
+}
+
+// Midrise office around a courtyard: a full ground floor, then a U (or L) of wings open to the
+// street side, with planters in the court.
+function officeCourtyard(gb, b, w, d, yb) {
+  const y0 = b.y0, H = b.h, x = b.x, z = b.z, yG = y0 + 5.4;
+  const face = b.facing || ['n', 's', 'e', 'w'][Math.floor(hash01(b.seed, 14) * 4)];
+  const ns = face === 'n' || face === 's', U = ns ? w : d, D = ns ? d : w, sgn = face === 's' || face === 'e' ? 1 : -1;
+  // local rect: u across the open face (centred), t from the back (0) to the front (D)
+  const R = (u0, u1, t0, t1) => {
+    const cu = (u0 + u1) / 2, ct = -D / 2 + (t0 + t1) / 2;
+    return ns ? rectLoop(x + cu, z + sgn * ct, u1 - u0, t1 - t0) : rectLoop(x + sgn * ct, z + cu, t1 - t0, u1 - u0);
+  };
+  storey(gb, b, rectLoop(x, z, w, d), yb, yG);
+  setFor(gb, b, { gfH: 0 });
+  const bd = D * 0.4, sw = U * 0.3, ell = hash01(b.seed, 15) < 0.3;
+  const back = R(-U / 2, U / 2, 0, bd);
+  storey(gb, b, back, yG, y0 + H);
+  storey(gb, b, R(-U / 2, -U / 2 + sw, bd, D), yG, y0 + H);
+  if (!ell) storey(gb, b, R(U / 2 - sw, U / 2, bd, D), yG, y0 + H);
+  // planters in the court
+  gb.setParams({ wall: [0.3, 0.45, 0.25], mat: [255, 255] });
+  const pl = R(-U / 2 + sw + 1.5, (ell ? U / 2 : U / 2 - sw) - 1.5, bd + 1.5, D - 2);
+  const px = pl.reduce((a, p) => a + p[0], 0) / 4, pz = pl.reduce((a, p) => a + p[1], 0) / 4;
+  gb.obox(px, yG, pz, ns ? 1.2 : 4, 0.6, ns ? 4 : 1.2, PART.planter);
+  setFor(gb, b);
+  return { loop: back, y: y0 + H };
+}
+
+// helipad on an office roof that is flat and wide enough at the top
+function officeHelipad(b) {
+  if (b.crown !== 'helipad' || b.h <= 60) return false;
+  const p = boxPlan(b), k = officeVariant(b);
+  return Math.min(p.w, p.d) > 22 && (k === 'plain' || k === 'octagon' || k === 'notched' || k === 'glass corner');
+}
+
+// Lobby entrance canopy on two posts, on the office's street side (detail range)
+function officeCanopy(gb, b) {
+  const k = officeVariant(b);
+  if (b.shops || b.awning || (b.podiumH > 0 && b.h > 40) || k === 'twist') return;
+  const p = boxPlan(b);
+  // bays project from the middle of the long faces: put the entrance on a short face there
+  let face = b.facing || (p.w >= p.d ? 's' : 'e');
+  if (k === 'bays') face = p.w >= p.d ? 'e' : 's';
+  const ns = face === 'n' || face === 's', sg = face === 's' || face === 'e' ? 1 : -1;
+  const half = ns ? p.d / 2 : p.w / 2, L = Math.min(10, (ns ? p.w : p.d) * 0.4), out = 2.8, y = b.y0 + 4.3;
+  const cx = ns ? b.x : b.x + sg * (half + out / 2), cz = ns ? b.z + sg * (half + out / 2) : b.z;
+  gb.setParams({ wall: b.trim || [0.92, 0.92, 0.9] });
+  gb.obox(cx, y, cz, ns ? L : out, 0.28, ns ? out : L, PART.slab);
+  gb.setParams({ wall: [0.55, 0.57, 0.6] });
+  for (const s2 of [-1, 1]) {
+    const px = ns ? cx + s2 * (L / 2 - 0.3) : b.x + sg * (half + out - 0.3), pz = ns ? b.z + sg * (half + out - 0.3) : cz + s2 * (L / 2 - 0.3);
+    gb.obox(px, b.y0, pz, 0.18, 4.3, 0.18, PART.metal);
+  }
+  setFor(gb, b);
+}
+
+// Screened mechanical penthouse (louvred metal box) and cooling units on an office roof.
+function officeRoof(gb, b, loop, y, rng) {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const [px, pz] of loop) { x0 = Math.min(x0, px); x1 = Math.max(x1, px); z0 = Math.min(z0, pz); z1 = Math.max(z1, pz); }
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, bw = x1 - x0, bd = z1 - z0;
+  if (bw < 8 || bd < 8) return;
+  const pw = bw * 0.26, pd = bd * 0.26, ox = (hash01(b.seed, 16) - 0.5) * bw * 0.12, oz = (hash01(b.seed, 17) - 0.5) * bd * 0.12;
+  gb.setParams({ wall: [0.6, 0.62, 0.64], mat: [255, 255] });
+  const sl = rectLoop(cx + ox, cz + oz, pw, pd);
+  gb.walls(sl, y, y + 3.2, PART.metal, { convex: true });
+  gb.cap(sl, y + 3.2, true, PART.roof);
+  setFor(gb, b);
+  roofPlant(gb, b, cx, cz, bw * 0.5, bd * 0.5, y, rng);
 }
 
 // Low shop strips: a decorative raised parapet on every face (stepped Deco, Mission arch-like
@@ -495,6 +639,192 @@ function waveVariant(gb, b) {
       ring = ellipseLoop(x + Math.cos(a) * o, z + Math.sin(a) * o, rx + 1.2 + o, rz + 1.2 + o, 28);
     }
     balcony(gb, b, ring, y, true);
+  }
+}
+
+// ---------- glass towers (lots that used low-poly model prototypes, see modelLots.PROCEDURAL) ----------
+// Variants: slanted roof, sail (one face bowed out) with a blade fin, notched cross plan, stacked
+// offset blocks, faceted corners, stone podium with a glass shaft, twin shafts with a sky bridge,
+// and a stepped crown with a mast. Each keeps the lot's footprint and height.
+const GLASS_HINT = { mz_octa: 'faceted', mz_bevel: 'faceted', mz_tier: 'stacked', podium_tower: 'podium', twin_bridge: 'twin', deco_spire: 'spire', mz_steeple: 'spire' };
+const GLASS_ALL = ['slant', 'sail', 'notched', 'stacked', 'faceted', 'podium', 'twin', 'spire'];
+export const GLASS_VARIANTS = GLASS_ALL;
+export function glassVariant(b) {
+  if (b.shape !== 'glass') return null;
+  if (b._gv) return b._gv;
+  const mn = Math.min(b.w, b.d), mx = Math.max(b.w, b.d);
+  const ok = (v) => (v !== 'twin' || (mx / mn >= 1.45 && mn >= 12)) && (v !== 'sail' || mn >= 14) && (v !== 'stacked' || b.h >= 40) && (v !== 'podium' || mn >= 16);
+  const hint = GLASS_HINT[b.glassFrom];
+  let v = hint && hash01(b.seed, 60) < 0.6 ? hint : GLASS_ALL[Math.floor(hash01(b.seed, 61) * GLASS_ALL.length)];
+  // fall back through the list (seeded start) until a variant fits the lot
+  for (let k = 0; !ok(v) && k < GLASS_ALL.length; k++) v = GLASS_ALL[(Math.floor(hash01(b.seed, 62) * 8) + k) % GLASS_ALL.length];
+  if (!ok(v)) v = 'spire';
+  return (b._gv = v);
+}
+
+// walls and roof of a prism whose top follows top(x, z) (a sloped plane): used for slanted crowns.
+// No facade edges are recorded, so the 3D kit stops below the slope.
+function slopedPrism(gb, b, loop, yb, top) {
+  const n = loop.length, edges = gb.edges; gb.edges = null;
+  const cx = loop.reduce((s2, p) => s2 + p[0], 0) / n, cz = loop.reduce((s2, p) => s2 + p[1], 0) / n;
+  const sp = gb.cur.spacing, vBase = yb - b.y0;
+  for (let i = 0; i < n; i++) {
+    const A = loop[i], B = loop[(i + 1) % n], L = Math.hypot(B[0] - A[0], B[1] - A[1]);
+    if (L < 1e-4) continue;
+    let nx = B[1] - A[1], nz = -(B[0] - A[0]); nx /= L; nz /= L;
+    if (((A[0] + B[0]) / 2 - cx) * nx + ((A[1] + B[1]) / 2 - cz) * nz < 0) { nx = -nx; nz = -nz; }
+    const pad = (L - Math.floor(L / sp) * sp) / 2, uA = -pad, uB = L - pad;
+    gb._span = [uA, uB];
+    const tA = top(A[0], A[1]), tB = top(B[0], B[1]);
+    const i0 = gb.vertex(A[0], yb, A[1], nx, 0, nz, uA, vBase, PART.facade);
+    const i1 = gb.vertex(B[0], yb, B[1], nx, 0, nz, uB, vBase, PART.facade);
+    const i2 = gb.vertex(B[0], tB, B[1], nx, 0, nz, uB, vBase + tB - yb, PART.facade);
+    const i3 = gb.vertex(A[0], tA, A[1], nx, 0, nz, uA, vBase + tA - yb, PART.facade);
+    gb.tri(i0, i1, i2, nx, 0, nz); gb.tri(i0, i2, i3, nx, 0, nz);
+  }
+  gb._span = [-1e5, 1e5];
+  gb.edges = edges;
+  gb.poly(loop.map((p) => [p[0], top(p[0], p[1]), p[1]]), PART.roof);
+}
+
+// rooftop plant on a flat roof of size w x d at (x, yTop, z)
+function roofPlant(gb, b, x, z, w, d, yTop, rng) {
+  if (w < 6 || d < 6) return;
+  gb.setParams({ wall: [0.68, 0.69, 0.7], mat: [255, 255] });
+  const n = Math.min(4, 1 + Math.floor(w * d / 120));
+  for (let i = 0; i < n; i++) gb.obox(x + rng.float(-w / 2 + 2.5, w / 2 - 2.5), yTop, z + rng.float(-d / 2 + 2.5, d / 2 - 2.5), rng.float(1.4, 3), rng.float(0.9, 2), rng.float(1.4, 2.6), PART.metal, 0, false, true);
+  setFor(gb, b);
+}
+
+function glassTower(gb, b, rng) {
+  const v = glassVariant(b), y0 = b.y0, H = b.h, x = b.x, z = b.z, w = b.w, d = b.d, fh = b.floorH, base = y0 - 3;
+  const mn = Math.min(w, d), alongX = w >= d, lobby = y0 + 5.4;
+  setFor(gb, b, { gfH: 5 });
+  const lobbyBase = () => { storey(gb, b, rectLoop(x, z, w, d), base, lobby); setFor(gb, b, { gfH: 0 }); };
+  const trim = b.trim || [0.92, 0.92, 0.9];
+  switch (v) {
+    case 'slant': {
+      // roof cut on a slope along the long axis (a 25-40% drop over the plan)
+      const yL = y0 + H * (0.8 - hash01(b.seed, 63) * 0.08), dir = hash01(b.seed, 64) < 0.5 ? -1 : 1;
+      const loop = rectLoop(x, z, w, d);
+      gb.walls(loop, base, yL, PART.facade, { convex: true, vBase: -3 });
+      const L = alongX ? w : d;
+      slopedPrism(gb, b, loop, yL, (px, pz) => yL + (y0 + H - yL) * (0.5 + dir * ((alongX ? px - x : pz - z) / L)));
+      gb.setParams({ wall: [0.7, 0.72, 0.75], mat: [255, 255] });
+      const hx = alongX ? x + dir * (w / 2 - 0.2) : x, hz = alongX ? z : z + dir * (d / 2 - 0.2);
+      gb.obox(hx, y0 + H, hz, alongX ? 0.4 : w, 0.5, alongX ? d : 0.4, PART.metal); // crest rail
+      setFor(gb, b);
+      return;
+    }
+    case 'sail': {
+      // three straight faces and one long face bowed out as an arc, plus a blade fin at one end
+      lobbyBase();
+      const bulge = Math.min(6, mn * 0.22), hw = (alongX ? w : d) / 2, hd = (alongX ? d : w) / 2, side = hash01(b.seed, 65) < 0.5 ? -1 : 1;
+      const pts = [[-hw, -hd * side], [hw, -hd * side]];
+      // circular arc from (hw, hd - bulge) to (-hw, hd - bulge) through (0, hd)
+      const R = (hw * hw + bulge * bulge) / (2 * bulge), cy = hd - R, a0 = Math.atan2(hd - bulge - cy, hw);
+      for (let k = 0; k <= 10; k++) { const a = a0 + (Math.PI - 2 * a0) * (k / 10); pts.push([Math.cos(a) * R, (cy + Math.sin(a) * R) * side]); }
+      const loop = pts.map(([u, t]) => (alongX ? [x + u, z + t] : [x + t, z + u]));
+      storey(gb, b, loop, lobby, y0 + H);
+      // blade fin rising past the roof at one end of the arc
+      gb.setParams({ wall: trim, mat: [b.mats?.[0] ?? 255, 255] });
+      const fu = (hash01(b.seed, 66) < 0.5 ? -1 : 1) * (hw - 0.6), extra = Math.min(16, H * 0.12);
+      const fx = alongX ? x + fu : x, fz = alongX ? z : z + fu;
+      gb.obox(fx, y0 + H - 2, fz, alongX ? 0.8 : hd * 0.7, extra + 2, alongX ? hd * 0.7 : 0.8, PART.solid, 0, false, true);
+      setFor(gb, b);
+      return;
+    }
+    case 'notched': {
+      // cross plan: every corner recessed for the full height above the lobby
+      lobbyBase();
+      const n = mn * 0.22, loop = crossLoop(x, z, w, d, n);
+      gb.walls(loop, lobby, y0 + H, PART.facade, { vBase: lobby - y0 });
+      gb.cap(loop, y0 + H, true, PART.roof);
+      roofPlant(gb, b, x, z, w - 2 * n, d - 2 * n, y0 + H, rng);
+      return;
+    }
+    case 'stacked': {
+      // 3-4 blocks shifted against each other inside the lot, terrace rails on the overhangs
+      const K = H > 90 ? 4 : 3;
+      let yb = base, prev = null;
+      for (let k = 0; k < K; k++) {
+        const yt = k === K - 1 ? y0 + H : y0 + Math.round((H * (k + 1)) / K / fh) * fh;
+        const bw = k === 0 ? w : w * (0.74 + hash01(b.seed, 70 + k) * 0.12), bd = k === 0 ? d : d * (0.74 + hash01(b.seed, 80 + k) * 0.12);
+        const ox = k === 0 ? 0 : ((w - bw) / 2) * (hash01(b.seed, 90 + k) < 0.5 ? -1 : 1), oz = k === 0 ? 0 : ((d - bd) / 2) * (hash01(b.seed, 100 + k) < 0.5 ? -1 : 1);
+        const loop = rectLoop(x + ox, z + oz, bw, bd);
+        if (prev) { gb.setParams({ wall: lightenTrim(b), mat: [b.mats?.[0] ?? 255, 255] }); gb.walls(prev, yb, yb + 1.1, PART.solid, { convex: true }); setFor(gb, b); }
+        storey(gb, b, loop, yb, yt);
+        if (k === 0) setFor(gb, b, { gfH: 0 });
+        prev = loop; yb = yt;
+      }
+      return;
+    }
+    case 'faceted': {
+      // octagonal plan whose corner facets widen every few floors: a sculpted taper at the corners
+      lobbyBase();
+      const seg = 6 * fh;
+      let yb = lobby, loop;
+      for (let k = 0; yb < y0 + H - 0.1; k++) {
+        const yt = Math.min(y0 + H, yb + seg), t = (yb - y0) / H;
+        loop = chamferLoop(x, z, w, d, mn * (0.12 + 0.2 * t));
+        storey(gb, b, loop, yb, yt);
+        yb = yt;
+      }
+      return;
+    }
+    case 'podium': {
+      // stone podium on the whole lot, glass shaft set toward one side, crown fins
+      const pH = Math.min(4, Math.max(2, Math.round(H / 30))) * fh + 1.5;
+      gb.setParams({ style: FACADE.punched, spacing: 3.2, wall: b.trim || [0.86, 0.84, 0.8] });
+      gb.walls(rectLoop(x, z, w, d), base, y0 + pH, PART.facade, { convex: true, vBase: -3 });
+      gb.cap(rectLoop(x, z, w, d), y0 + pH, true, PART.roof);
+      setFor(gb, b, { gfH: 0 });
+      const sw = w * 0.68, sd = d * 0.68, ox = (w - sw) / 2 * (hash01(b.seed, 67) < 0.5 ? -0.6 : 0.6), oz = (d - sd) / 2 * (hash01(b.seed, 68) < 0.5 ? -0.6 : 0.6);
+      const shaft = rectLoop(x + ox, z + oz, sw, sd);
+      storey(gb, b, shaft, y0 + pH, y0 + H);
+      // podium planters along the open edges
+      gb.setParams({ wall: [0.3, 0.45, 0.25], mat: [255, 255] });
+      gb.obox(x - ox * 0.5, y0 + pH, z - oz * 1.4, w * 0.5, 0.7, 1.2, PART.planter);
+      // crown fins on the shaft's long faces
+      gb.setParams({ wall: [0.72, 0.74, 0.77], mat: [255, 255] });
+      for (const s2 of [-1, 1]) for (const f of [-0.3, 0, 0.3]) {
+        if (sw >= sd) gb.obox(x + ox + f * sw, y0 + H - 8, z + oz + s2 * (sd / 2 + 0.25), 0.5, 14, 0.5, PART.metal);
+        else gb.obox(x + ox + s2 * (sw / 2 + 0.25), y0 + H - 8, z + oz + f * sd, 0.5, 14, 0.5, PART.metal);
+      }
+      setFor(gb, b);
+      return;
+    }
+    case 'twin': {
+      // two shafts on a shared two-storey base, linked by a glass sky bridge near the top
+      const bH = y0 + Math.max(5.4, 2 * fh + 1);
+      storey(gb, b, rectLoop(x, z, w, d), base, bH);
+      setFor(gb, b, { gfH: 0 });
+      const L = alongX ? w : d, Wd = alongX ? d : w, sL = L * 0.4, off = L / 2 - sL / 2;
+      const h2 = y0 + H * (0.8 + hash01(b.seed, 69) * 0.12);
+      const shaftAt = (o, yt) => { const l = alongX ? rectLoop(x + o, z, sL, Wd * 0.9) : rectLoop(x, z + o, Wd * 0.9, sL); storey(gb, b, l, bH, yt); };
+      shaftAt(-off, y0 + H); shaftAt(off, h2);
+      const yB = Math.min(h2, y0 + H) - 3 * fh, gap = L - 2 * sL;
+      const bridge = alongX ? rectLoop(x, z, gap + 0.4, Wd * 0.4) : rectLoop(x, z, Wd * 0.4, gap + 0.4);
+      gb.setParams({ style: FACADE.curtain, spacing: 1.6 });
+      storey(gb, b, bridge, yB, yB + 2 * fh);
+      gb.cap(bridge, yB, false, PART.solid);
+      setFor(gb, b);
+      return;
+    }
+    default: {
+      // spire: shaft to 88%, two stepped glass crown tiers, then a mast with a beacon
+      const y1 = y0 + H * 0.88, y2 = y0 + H * 0.95;
+      storey(gb, b, rectLoop(x, z, w, d), base, y1);
+      setFor(gb, b, { gfH: 0 });
+      storey(gb, b, chamferLoop(x, z, w * 0.78, d * 0.78, mn * 0.12), y1, y2);
+      storey(gb, b, chamferLoop(x, z, w * 0.55, d * 0.55, mn * 0.12), y2, y0 + H);
+      gb.setParams({ wall: [0.75, 0.77, 0.8], mat: [255, 255] });
+      const mH = Math.min(30, H * 0.16);
+      gb.box(x, y0 + H, z, 1.0, mH, 1.0, PART.metal);
+      gb.setParams({ emis: [1, 0.15, 0.1] });
+      gb.box(x, y0 + H + mH, z, 0.5, 0.6, 0.5, PART.neon);
+      setFor(gb, b);
+    }
   }
 }
 
@@ -900,7 +1230,9 @@ export function buildDetail(gb, b, kit = 0, kitLevel = kit) {
   const yTop = b.y0 + b.h;
   if (kit) addFacadeKit(gb, b, kit, buildShell);
   setFor(gb, b);
-  if (b.shape !== 'house' && b.shape !== 'wave' && b.shape !== 'stepped' && b.shape !== 'tiered') {
+  const office = b.shape === 'box' && b.h > 14; // offices: rooftop plant in the shell, a lobby canopy here
+  if (office) officeCanopy(gb, b);
+  if (b.shape !== 'house' && b.shape !== 'wave' && b.shape !== 'stepped' && b.shape !== 'tiered' && b.shape !== 'glass' && !office) {
     const n = b.h > 30 ? rng.int(2, 6) : rng.int(1, 3);
     gb.setParams({ wall: [0.7, 0.71, 0.72] });
     const insetW = (b.shape === 'box' || b.shape === 'deco' || b.shape === 'warehouse' ? b.w : b.w * 0.6) / 2 - 2.5;
@@ -924,6 +1256,14 @@ export function buildDetail(gb, b, kit = 0, kitLevel = kit) {
         gb.box(b.x, yTop + 0.25, b.z, 4, 0.03, 0.6, PART.plain);
       }
     }
+  }
+  if (office && officeHelipad(b)) {
+    gb.setParams({ wall: [0.22, 0.24, 0.26] });
+    gb.prism(ellipseLoop(b.x, b.z, 8, 8, 20), yTop, yTop + 0.25, PART.plain, { convex: true });
+    gb.setParams({ wall: [0.95, 0.8, 0.1] });
+    gb.box(b.x - 2, yTop + 0.25, b.z, 0.6, 0.03, 5, PART.plain); gb.box(b.x + 2, yTop + 0.25, b.z, 0.6, 0.03, 5, PART.plain);
+    gb.box(b.x, yTop + 0.25, b.z, 4, 0.03, 0.6, PART.plain);
+    setFor(gb, b);
   }
   if ((b.awning || (b.shops && b.h < 30)) && kitLevel < 2) { // the full kit gives every shop its own awning
     const cols = [[0.85, 0.15, 0.2], [0.1, 0.5, 0.45], [0.95, 0.75, 0.2], [0.15, 0.3, 0.6], [0.9, 0.45, 0.6], [0.2, 0.6, 0.3]];

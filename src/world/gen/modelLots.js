@@ -5,6 +5,8 @@
 import { MODELS } from '../models/manifest.js';
 import { hash2 } from '../../core/rng.js';
 
+const CURTAIN = 0, RIBBON = 2; // FACADE.curtain / FACADE.ribbon (lots.js imports this module)
+
 // district -> which lots qualify, how many get a model, and which prototype tags fit there
 const RULES = {
   downtown: { shapes: ['box', 'rounded', 'ellipse', 'tiered', 'slab', 'deco'], p: 0.8, tags: ['tower', 'office', 'landmark', 'glass'] },
@@ -43,8 +45,23 @@ export function fitModel(m, W, D, H) {
   return best;
 }
 
+// Low-poly prototypes (flat textured boxes) are no longer drawn as models: their lots become
+// procedural glass towers ('glass', see BuildingFactory.glassTower) with the same footprint and
+// height, so placement, collision, POIs and missions stay exactly as before.
+export const PROCEDURAL = new Set(['teal_tower', 'stripe_tower', 'podium_tower', 'night_tower', 'mz_tier', 'grey_tower', 'mz_octa', 'mz_bevel', 'deco_spire', 'twin_bridge', 'mz_steeple']);
+
 function place(b, m, f, used) {
   used[m.id] = (used[m.id] || 0) + 1;
+  if (PROCEDURAL.has(m.id)) {
+    b.lotW = b.w; b.lotD = b.d;
+    b.origShape = b.shape;
+    b.shape = 'glass'; b.glassFrom = m.id;
+    b.w = f.w; b.d = f.d; b.h = f.h;
+    // stripe towers sit in the Design Quarter as ribbon-window offices; the rest are curtain walls
+    b.facade = m.id === 'stripe_tower' && b.district === 'design' ? RIBBON : CURTAIN;
+    b.crown = 'none'; b.podiumH = 0; b.pool = false;
+    return;
+  }
   const flip = hash2(b.seed, 3, 5) < 0.5 ? Math.PI : 0;
   // scales in the model's own axes (a quarter turn swaps which one maps to world x)
   b.model = { id: m.id, sx: f.q ? f.sz : f.sx, sy: f.sy, sz: f.q ? f.sx : f.sz, rot: (f.q ? Math.PI / 2 : 0) + flip };
@@ -81,7 +98,7 @@ export function assignModels(buildings, models = MODELS) {
   let n = placeHotel(buildings, models, used);
   for (const b of buildings) {
     const rule = RULES[b.district];
-    if (b.shape === 'model') continue;
+    if (b.shape === 'model' || b.shape === 'glass') continue;
     if (!rule || !rule.shapes.includes(b.shape) || b.h < (rule.minH ?? 0) || b.stilts) continue;
     if (hash2(b.seed, 7, 991) > rule.p) continue;
     let best = null;

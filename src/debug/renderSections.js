@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { M } from '../render/globals.js';
 import { kitStats } from '../world/buildings/FacadeDetail.js';
-import { houseVariant, decoHotels, warehouseVariant, condoVariant } from '../world/buildings/BuildingFactory.js';
+import { houseVariant, decoHotels, warehouseVariant, condoVariant, officeVariant, officeSunshade, glassVariant } from '../world/buildings/BuildingFactory.js';
 import { signMaterial } from '../world/buildings/HotelSigns.js';
 export function registerRenderDebug(dbg, g) {
   const gr = dbg.section('Graphics');
@@ -58,11 +58,11 @@ export function registerRenderDebug(dbg, g) {
       let best = null, bd = Infinity;
       for (const b of g.world.chunkBuildings[g.world.chunkKey(p.x, p.z)] || []) { const d = Math.hypot(b.x - p.x, b.z - p.z); if (d < bd) { bd = d; best = b; } }
       if (!best) return '—';
-      const hv = (s, k) => (((s + k * 7919) * 2654435761) >>> 0) / 4294967296;
-      const variant = best.shape === 'house' ? houseVariant(best) : best.shape === 'box' ? `variant ${hv(best.seed, 2).toFixed(2)}` : best.shape === 'deco' ? decoHotels(best).map((s) => `“${s.hotelName}” (${s.variant})`).join(' + ')
+      const variant = best.shape === 'house' ? houseVariant(best) : best.shape === 'box' ? `${officeVariant(best)}${officeSunshade(best) ? ' + sunshades' : ''}` : best.shape === 'glass' ? `${glassVariant(best)} (was model ${best.glassFrom})` : best.shape === 'model' ? best.model.id : best.shape === 'deco' ? decoHotels(best).map((s) => `“${s.hotelName}” (${s.variant})`).join(' + ')
         : best.shape === 'warehouse' ? warehouseVariant(best) : condoVariant(best) || '';
       return `${best.shape} ${variant} · ${best.h.toFixed(0)} m · ${Math.round(bd)} m away`;
     })
+    .info('Towers', () => { let m = 0, gl = 0; for (const b of g.world.L.buildings) { if (b.shape === 'model') m++; else if (b.shape === 'glass') gl++; } return `${gl} procedural glass towers · ${m} model buildings`; })
     .toggle('Neon hotel name signs', () => signMaterial().uniforms.uOn.value > 0, (v) => { signMaterial().uniforms.uOn.value = v ? 1 : 0; })
     .info('Materials', () => g.materials?.ready ? `${g.materials.list.length} CC0 sets (Poly Haven)` : 'not loaded');
   gr.group('Shadows')
