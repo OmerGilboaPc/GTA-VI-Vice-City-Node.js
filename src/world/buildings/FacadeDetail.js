@@ -12,6 +12,7 @@ import { edgeWindows, edgePoint } from './facadeLayout.js';
 import { FACADE } from '../gen/lots.js';
 import { RNG } from '../../core/rng.js';
 import { MATERIAL_INDEX as MI } from '../materials/manifest.js';
+import { houseVariant } from './BuildingFactory.js';
 
 const AWNING = [[0.82, 0.16, 0.2], [0.1, 0.5, 0.45], [0.95, 0.75, 0.25], [0.16, 0.3, 0.6], [0.92, 0.5, 0.62], [0.2, 0.58, 0.32], [0.95, 0.95, 0.92]];
 const SHUTTER = [[0.15, 0.35, 0.3], [0.95, 0.95, 0.93], [0.2, 0.3, 0.5], [0.55, 0.75, 0.75], [0.45, 0.3, 0.22]];
@@ -199,7 +200,7 @@ export function addFacadeKit(gb, b, level, buildShell) {
   if (b.shape === 'house' && full) {
     set([0.95, 0.95, 0.93], NOMAT);
     const roofY = b.y0 + b.h - 0.6 + (b.stilts ? 2.6 : 0);
-    if (b.roof !== 'flat') {
+    if (b.roof !== 'flat' && houseVariant(b) === 'classic') {
       for (const [x, z, w, d] of [[b.x, b.z - b.d / 2 - 0.5, b.w + 1.0, 0.06], [b.x, b.z + b.d / 2 + 0.5, b.w + 1.0, 0.06], [b.x - b.w / 2 - 0.5, b.z, 0.06, b.d + 1.0], [b.x + b.w / 2 + 0.5, b.z, 0.06, b.d + 1.0]]) gb.obox(x, roofY - 0.22, z, w, 0.24, d, PART.plain);
     }
     const face = b.facing || 's';

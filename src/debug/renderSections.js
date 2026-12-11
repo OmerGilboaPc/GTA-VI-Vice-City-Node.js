@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { M } from '../render/globals.js';
 import { kitStats } from '../world/buildings/FacadeDetail.js';
+import { houseVariant } from '../world/buildings/BuildingFactory.js';
 export function registerRenderDebug(dbg, g) {
   const gr = dbg.section('Graphics');
   const ll = g.localLights, wr = g.waterReflection, cp = g.cityProbe, cs = g.contactShadows, at = g.gfx.atmosphere, gu = g.gfx.grade.uniforms;
@@ -51,6 +52,15 @@ export function registerRenderDebug(dbg, g) {
     .slider('Material fade distance (m)', () => M.uMatFar.value, (v) => { M.uMatFar.value = v; }, { min: 100, max: 3000, step: 50 })
     .select('3D facade kit', [[0, 'off'], [1, 'light'], [2, 'full']], () => g.chunks.kitLevel, (v) => g.chunks.setKitLevel(Number(v)))
     .info('Facade kit', () => `${kitStats.buildings} buildings built · ${(kitStats.tris / 1e6).toFixed(2)}M tris total · ${g.chunks.stats.kits || 0} chunks pending`)
+    .info('Nearest building', () => {
+      const p = g.player.vehicle ? g.player.vehicle.pos : g.player.pos;
+      let best = null, bd = Infinity;
+      for (const b of g.world.chunkBuildings[g.world.chunkKey(p.x, p.z)] || []) { const d = Math.hypot(b.x - p.x, b.z - p.z); if (d < bd) { bd = d; best = b; } }
+      if (!best) return '—';
+      const hv = (s, k) => (((s + k * 7919) * 2654435761) >>> 0) / 4294967296;
+      const variant = best.shape === 'house' ? houseVariant(best) : best.shape === 'box' ? `variant ${hv(best.seed, 2).toFixed(2)}` : '';
+      return `${best.shape} ${variant} · ${best.h.toFixed(0)} m · ${Math.round(bd)} m away`;
+    })
     .info('Materials', () => g.materials?.ready ? `${g.materials.list.length} CC0 sets (Poly Haven)` : 'not loaded');
   gr.group('Shadows')
     .slider('Shadow normal bias', () => g.sky.sun.shadow.normalBias, (v) => { g.sky.sun.shadow.normalBias = v; }, { min: 0, max: 1.5, step: 0.05 })

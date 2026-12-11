@@ -28,6 +28,42 @@ export function buildingMaterials(b) {
   return [wall ?? 255, roof ?? 255];
 }
 
+// deterministic 0..1 hash per building and purpose (keeps world generation unchanged)
+const hash01 = (seed, k) => (((seed + k * 7919) * 2654435761) >>> 0) / 4294967296;
+
+// House massing variant: classic box, main block + lower wing, corner tower, modern stacked
+// cubes, or a split-level. Every variant still fills the footprint at ground level.
+export function houseVariant(b) {
+  if (b.shape !== 'house') return null;
+  if (b._hv) return b._hv;
+  const v = hash01(b.seed, 1);
+  const twoFloors = b.h > 6;
+  b._hv = b.stilts || Math.min(b.w, b.d) < 7 ? 'classic'
+    : v < 0.3 ? 'classic' : v < 0.55 ? 'wing' : v < 0.7 ? 'tower' : v < 0.85 && twoFloors ? 'modern' : v < 0.85 ? 'wing' : 'split';
+  return b._hv;
+}
+
+// Rect loop with chamfered corners (c = cut size; mask bit i cuts corner i: -x-z, +x-z, +x+z, -x+z)
+function chamferLoop(cx, cz, w, d, c, mask = 15) {
+  const hw = w / 2, hd = d / 2, out = [];
+  const corners = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
+  // directions to the previous and next corner from each corner
+  const prev = [[0, 1], [-1, 0], [0, -1], [1, 0]], next = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  corners.forEach(([x, z], i) => {
+    if (mask & (1 << i)) {
+      out.push([cx + x + prev[i][0] * c, cz + z + prev[i][1] * c]);
+      out.push([cx + x + next[i][0] * c, cz + z + next[i][1] * c]);
+    } else out.push([cx + x, cz + z]);
+  });
+  return out;
+}
+
+// stack a prism of a loop from yb to yt (windows keep counting floors from the ground)
+function storey(gb, b, loop, yb, yt, opts = {}) {
+  gb.walls(loop, yb, yt, PART.facade, { convex: true, vBase: yb - b.y0, ...opts });
+  gb.cap(loop, yt, true, opts.capPart ?? PART.roof);
+}
+
 function setFor(gb, b, overrides = {}) {
   const rng = new RNG(b.seed);
   gb.setParams({
@@ -59,8 +95,12 @@ export function buildShell(gb, b) {
         setFor(gb, b, { gfH: 0 });
       }
       const ty0 = podium ? y0 + b.podiumH : base;
-      if (b.shape === 'box') loop = rectLoop(b.x, b.z, tw, td);
-      else if (b.shape === 'rounded') loop = roundedRectLoop(b.x, b.z, tw, td, Math.min(tw, td) * rng.float(0.18, 0.4), 5);
+      if (b.shape === 'box') {
+        const top = boxVariant(gb, b, tw, td, ty0, rng);
+        crown(gb, b, top.loop, top.y, rng);
+        break;
+      }
+      if (b.shape === 'rounded') loop = roundedRectLoop(b.x, b.z, tw, td, Math.min(tw, td) * rng.float(0.18, 0.4), 5);
       else loop = ellipseLoop(b.x, b.z, tw / 2, td / 2, 36);
       gb.walls(loop, ty0, y0 + H, PART.facade, { convex: true, smooth: b.shape !== 'box', vBase: podium ? b.podiumH : -3 });
       gb.cap(loop, y0 + H, true, PART.roof);
@@ -180,11 +220,9 @@ export function buildShell(gb, b) {
         gb.box(b.x, ry - 0.3, b.z, b.w + 2, 0.3, b.d + 2, PART.plain);
         setFor(gb, b);
       }
-      const loop = rectLoop(b.x, b.z, b.w, b.d);
       const wallTop = ry + b.h - 0.6;
       gb.setParams({ top: 255 });
-      gb.walls(loop, b.stilts ? ry : base, wallTop, PART.facade, { convex: true, vBase: b.stilts ? 0 : -3 });
-      roof(gb, b, wallTop, rng);
+      houseMassing(gb, b, ry, base, wallTop, rng);
       break;
     }
     case 'warehouse': {
@@ -233,14 +271,209 @@ function crown(gb, b, loop, yTop, rng) {
   setFor(gb, b);
 }
 
-function roof(gb, b, y, rng) {
-  const hw = b.w / 2 + 0.5, hd = b.d / 2 + 0.5, x = b.x, z = b.z;
+// ---------- shape variants ----------
+// Plain rectangular boxes (midrises and towers) get one of several massings. Returns the top
+// loop and height for the crown.
+function boxVariant(gb, b, w, d, yb, rng) {
+  const y0 = b.y0, H = b.h, x = b.x, z = b.z, fh = b.floorH;
+  const v = hash01(b.seed, 2), mn = Math.min(w, d);
+  const top = (loop, y) => ({ loop, y });
+  if (H <= 14) {
+    // ---- low shop strips: decorative false fronts, some with a chamfered corner ----
+    const chamfer = v < 0.3 && mn >= 10;
+    const loop = chamfer ? chamferLoop(x, z, w, d, mn * 0.2, 1 << Math.floor(hash01(b.seed, 6) * 4)) : rectLoop(x, z, w, d);
+    storey(gb, b, loop, yb, y0 + H);
+    if (!chamfer) falseFront(gb, b, w, d);
+    return top(loop, y0 + H);
+  }
+  if (H <= 32) {
+    // ---- midrise ----
+    const floors = Math.floor(H / fh);
+    if (v < 0.25 && floors >= 3 && mn >= 12) {
+      // penthouse: top floor set back behind a terrace with a parapet
+      const yT = y0 + H - fh;
+      const main = rectLoop(x, z, w, d);
+      storey(gb, b, main, yb, yT);
+      gb.setParams({ wall: b.trim || [0.95, 0.95, 0.93] });
+      gb.walls(rectLoop(x, z, w + 0.2, d + 0.2), yT, yT + 1.05, PART.solid, { convex: true });
+      setFor(gb, b);
+      const pent = rectLoop(x - w * 0.08, z - d * 0.08, w * 0.62, d * 0.62);
+      storey(gb, b, pent, yT, y0 + H);
+      // pergola over the open terrace
+      gb.setParams({ wall: [0.45, 0.32, 0.22], mat: [M.wood, 255] });
+      const px = x + w * 0.3, pz = z + d * 0.3;
+      for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) gb.obox(px + sx * w * 0.1, yT, pz + sz * d * 0.1, 0.16, 2.6, 0.16, PART.plain);
+      for (let k = -2; k <= 2; k++) gb.obox(px + k * w * 0.05, yT + 2.6, pz, 0.12, 0.14, d * 0.24, PART.plain);
+      setFor(gb, b);
+      return top(pent, y0 + H);
+    }
+    if (v < 0.48 && mn >= 10) {
+      // chamfered street corner(s)
+      const mask = hash01(b.seed, 5) < 0.5 ? 1 << Math.floor(hash01(b.seed, 6) * 4) : 15;
+      const loop = chamferLoop(x, z, w, d, mn * 0.2, mask);
+      storey(gb, b, loop, yb, y0 + H);
+      return top(loop, y0 + H);
+    }
+    if (v < 0.68 && mn >= 10) {
+      // corner tower rising above the roofline (Mediterranean / Deco revival)
+      storey(gb, b, rectLoop(x, z, w, d), yb, y0 + H);
+      const c = Math.floor(hash01(b.seed, 7) * 4), sx = c & 1 ? 1 : -1, sz = c & 2 ? 1 : -1;
+      const ts = Math.min(6, mn * 0.32);
+      const tx = x + sx * (w / 2 - ts / 2), tz = z + sz * (d / 2 - ts / 2);
+      const tl = rectLoop(tx, tz, ts, ts);
+      const tH = y0 + H + fh * 1.3;
+      storey(gb, b, tl, y0 + H, tH);
+      gb.setParams({ wall: b.trim || [0.95, 0.95, 0.93] });
+      gb.walls(rectLoop(tx, tz, ts + 0.5, ts + 0.5), tH - 0.2, tH + 0.6, PART.solid, { convex: true });
+      setFor(gb, b);
+      if (hash01(b.seed, 8) < 0.5) roofRect(gb, b, tx, tz, ts, ts, tH + 0.6, 'hip', 1.4);
+      return top(rectLoop(x, z, w, d), y0 + H);
+    }
+    if (v < 0.85 && mn >= 10 && floors >= 2) {
+      // projecting bay windows running up the long faces
+      storey(gb, b, rectLoop(x, z, w, d), yb, y0 + H);
+      const alongX = w >= d, L = alongX ? w : d, n = L > 24 ? 2 : 1;
+      for (const side of [-1, 1]) for (let k = 0; k < n; k++) {
+        const t = n === 1 ? 0 : (k ? 0.25 : -0.25) * L;
+        const bx = alongX ? x + t : x + side * (w / 2 + 0.55), bz = alongX ? z + side * (d / 2 + 0.55) : z + t;
+        const bl = alongX ? rectLoop(bx, bz, 3.4, 1.1) : rectLoop(bx, bz, 1.1, 3.4);
+        storey(gb, b, bl, y0 + Math.max(3.4, fh), y0 + H - 0.6, { capPart: PART.solid });
+        gb.cap(bl, y0 + Math.max(3.4, fh), false, PART.solid);
+      }
+      return top(rectLoop(x, z, w, d), y0 + H);
+    }
+    const loop = rectLoop(x, z, w, d);
+    storey(gb, b, loop, yb, y0 + H);
+    return top(loop, y0 + H);
+  }
+  // ---- tower ----
+  if (v < 0.24) {
+    // wedding-cake setbacks
+    const tiers = H > 90 ? 3 : 2, fr = tiers === 3 ? [0.62, 0.85, 1] : [0.7, 1];
+    let tb = yb, tw = w, td = d, loop;
+    for (let t = 0; t < tiers; t++) {
+      const yt = y0 + H * fr[t];
+      loop = rectLoop(x, z, tw, td);
+      storey(gb, b, loop, tb, yt);
+      tb = yt; tw *= 0.82; td *= 0.82;
+    }
+    return top(loop, y0 + H);
+  }
+  if (v < 0.46) {
+    // octagonal plan: all four corners cut
+    const loop = chamferLoop(x, z, w, d, mn * 0.22, 15);
+    storey(gb, b, loop, yb, y0 + H);
+    return top(loop, y0 + H);
+  }
+  if (v < 0.66) {
+    // tapering shaft: every few floors the plan shrinks a little
+    const seg = Math.max(3, Math.round(H / fh / 8)) * fh;
+    let tb = yb, loop;
+    for (let k = 0; tb < y0 + H - 0.1; k++) {
+      const yt = Math.min(y0 + H, (k === 0 ? y0 : tb) + seg);
+      const s = 1 - 0.28 * ((Math.max(tb, y0) - y0) / H);
+      loop = rectLoop(x, z, w * s, d * s);
+      storey(gb, b, loop, tb, yt);
+      tb = yt;
+    }
+    return top(loop, y0 + H);
+  }
+  if (v < 0.84 && H > 60) {
+    // twisting tower: square floor plates rotating up the height
+    const s = mn * 0.72, segF = 2, seg = segF * fh, turn = (hash01(b.seed, 9) < 0.5 ? -1 : 1) * (0.35 + hash01(b.seed, 10) * 0.2);
+    let tb = yb, loop;
+    for (let k = 0; tb < y0 + H - 0.1; k++) {
+      const yt = Math.min(y0 + H, (k === 0 ? y0 : tb) + seg);
+      loop = rectLoop(x, z, s, s, turn * ((tb - y0) / H));
+      storey(gb, b, loop, tb, yt, { capPart: PART.slab });
+      tb = yt;
+    }
+    return top(loop, y0 + H);
+  }
+  const loop = rectLoop(x, z, w, d);
+  storey(gb, b, loop, yb, y0 + H);
+  return top(loop, y0 + H);
+}
+
+// Low shop strips: a decorative raised parapet on every face (stepped Deco, Mission arch-like
+// centre block or a plain band), like Miami's 1930s-50s commercial fronts.
+function falseFront(gb, b, w, d) {
+  const y = b.y0 + b.h, kind = Math.floor(hash01(b.seed, 11) * 3);
+  gb.setParams({ wall: b.wall });
+  const faces = [[b.x, b.z - d / 2, w, 0], [b.x, b.z + d / 2, w, 0], [b.x - w / 2, b.z, d, 1], [b.x + w / 2, b.z, d, 1]];
+  for (const [cx, cz, L, alongZ] of faces) {
+    const piece = (off, len, h) => gb.obox(alongZ ? cx : cx + off, y, alongZ ? cz + off : cz, alongZ ? 0.3 : len, h, alongZ ? len : 0.3, PART.solid);
+    if (kind === 0) { piece(0, L + 0.3, 0.9); piece(0, L * 0.45, 1.9); piece(0, L * 0.2, 2.7); }      // stepped Deco
+    else if (kind === 1) { piece(0, L + 0.3, 0.7); piece(0, L * 0.34, 2.2); }                         // raised centre panel
+    else piece(0, L + 0.3, 1.2);                                                                      // plain high band
+  }
+  gb.setParams({ wall: b.trim || [0.95, 0.95, 0.93] });
+  for (const [cx, cz, L, alongZ] of faces) gb.obox(cx, y + (kind === 2 ? 1.2 : kind === 1 ? 0.7 : 0.9), cz, alongZ ? 0.45 : L + 0.5, 0.12, alongZ ? L + 0.5 : 0.45, PART.solid);
+  setFor(gb, b);
+}
+
+// Houses: classic, main block + lower wing, corner tower, modern stacked cubes or split-level.
+function houseMassing(gb, b, ry, base, wallTop, rng) {
+  const v = houseVariant(b), x = b.x, z = b.z, w = b.w, d = b.d;
+  const yb = b.stilts ? ry : base;
+  const walls = (loop, y1, y0w = yb) => gb.walls(loop, y0w, y1, PART.facade, { convex: true, vBase: y0w - b.y0 });
+  if (v === 'classic') { walls(rectLoop(x, z, w, d), wallTop); roof(gb, b, wallTop, rng); return; }
+  const alongX = w >= d, L = alongX ? w : d, side = hash01(b.seed, 3) < 0.5 ? -1 : 1;
+  // split the long axis into a main part (f) and the rest
+  const part = (f, end) => {
+    const len = L * f, c = (L / 2 - len / 2) * end;
+    return alongX ? { x: x + c, z, w: len, d } : { x, z: z + c, w, d: len };
+  };
+  const type = b.roof === 'flat' ? 'flat' : b.roof;
+  if (v === 'wing') {
+    const m = part(0.6, side), k = part(0.4, -side);
+    walls(rectLoop(m.x, m.z, m.w, m.d), wallTop);
+    const wingTop = Math.min(wallTop, ry + 3.0);
+    walls(rectLoop(k.x, k.z, k.w, k.d), wingTop);
+    roofRect(gb, b, m.x, m.z, m.w, m.d, wallTop, type);
+    roofRect(gb, b, k.x, k.z, k.w, k.d, wingTop, type === 'gable' ? 'gable' : 'hip', 0.85);
+  } else if (v === 'split') {
+    const m = part(0.5, side), k = part(0.5, -side);
+    walls(rectLoop(m.x, m.z, m.w, m.d), wallTop);
+    walls(rectLoop(k.x, k.z, k.w, k.d), wallTop + 1.4);
+    roofRect(gb, b, m.x, m.z, m.w, m.d, wallTop, type === 'flat' ? 'flat' : 'hip');
+    roofRect(gb, b, k.x, k.z, k.w, k.d, wallTop + 1.4, type === 'flat' ? 'flat' : 'hip');
+  } else if (v === 'tower') {
+    walls(rectLoop(x, z, w, d), wallTop);
+    roof(gb, b, wallTop, rng);
+    const ts = Math.min(3.6, Math.min(w, d) * 0.4), sx = side, sz = hash01(b.seed, 4) < 0.5 ? -1 : 1;
+    const tx = x + sx * (w / 2 - ts / 2), tz = z + sz * (d / 2 - ts / 2), tTop = wallTop + 3.0;
+    walls(rectLoop(tx, tz, ts, ts), tTop, wallTop - 0.2);
+    roofRect(gb, b, tx, tz, ts, ts, tTop, 'hip', 1.6);
+  } else if (v === 'modern') {
+    // ground floor fills the lot, the upper floor is a white box cantilevered to one side
+    const gTop = ry + 3.2;
+    walls(rectLoop(x, z, w, d), gTop);
+    roofRect(gb, b, x, z, w, d, gTop, 'flat');
+    const m = part(0.7, side);
+    const ux = alongX ? m.x + side * 0.8 : x, uz = alongX ? z : m.z + side * 0.8;
+    gb.setParams({ wall: [0.95, 0.95, 0.93] });
+    walls(rectLoop(ux, uz, m.w, m.d), wallTop, gTop + 0.6);
+    gb.cap(rectLoop(ux, uz, m.w, m.d), gTop + 0.6, false, PART.solid);
+    roofRect(gb, b, ux, uz, m.w, m.d, wallTop, 'flat');
+  }
+  setFor(gb, b);
+}
+
+function roof(gb, b, y, rng) { roofRect(gb, b, b.x, b.z, b.w, b.d, y, b.roof); }
+// pitched / flat roof over a rectangle of walls (w × d) centred at x, z; eaves overhang 0.5 m
+function roofRect(gb, b, x, z, W, D, y, type, pitch = 1) {
+  const hw = W / 2 + 0.5, hd = D / 2 + 0.5;
   gb.setParams({ wall: b.roofColor || [0.6, 0.32, 0.22] });
-  if (b.roof === 'flat') {
-    gb.setParams({ wall: b.wall });
-    gb.box(x, y, z, b.w + 0.3, 0.6, b.d + 0.3, PART.solid, PART.roof);
-  } else if (b.roof === 'gable') {
-    const rh = Math.min(b.w, b.d) * 0.35, alongX = b.w >= b.d;
+  if (type === 'flat') {
+    gb.setParams({ wall: b.wall, mat: [b.mats?.[0] ?? 255, M.roofflat] });
+    gb.box(x, y, z, W + 0.3, 0.6, D + 0.3, PART.solid, PART.roof);
+    // parapet coping
+    gb.setParams({ wall: b.trim || [0.95, 0.95, 0.93] });
+    gb.walls(rectLoop(x, z, W + 0.4, D + 0.4), y + 0.6, y + 0.95, PART.solid, { convex: true });
+  } else if (type === 'gable') {
+    const rh = Math.min(W, D) * 0.35 * pitch, alongX = W >= D;
+    const b0 = b; b = { ...b0, w: W, d: D };
     if (alongX) {
       gb.poly([[x - hw, y, z - hd], [x + hw, y, z - hd], [x + hw, y + rh, z], [x - hw, y + rh, z]], PART.roof);
       gb.poly([[x - hw, y, z + hd], [x + hw, y, z + hd], [x + hw, y + rh, z], [x - hw, y + rh, z]], PART.roof);
@@ -255,8 +488,8 @@ function roof(gb, b, y, rng) {
       triWall(gb, [x - b.w / 2, y, z + b.d / 2], [x + b.w / 2, y, z + b.d / 2], [x, y + rh, z + b.d / 2], [0, 0, 1]);
     }
   } else { // hip
-    const rh = Math.min(b.w, b.d) * 0.3, r = Math.min(hw, hd) * 0.95;
-    const alongX = b.w >= b.d;
+    const rh = Math.min(W, D) * 0.3 * pitch, r = Math.min(hw, hd) * 0.95;
+    const alongX = W >= D;
     const ra = alongX ? [x - hw + r, y + rh, z] : [x, y + rh, z - hd + r];
     const rb = alongX ? [x + hw - r, y + rh, z] : [x, y + rh, z + hd - r];
     const c00 = [x - hw, y, z - hd], c10 = [x + hw, y, z - hd], c11 = [x + hw, y, z + hd], c01 = [x - hw, y, z + hd];
