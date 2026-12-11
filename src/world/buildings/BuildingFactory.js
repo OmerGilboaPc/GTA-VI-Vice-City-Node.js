@@ -4,6 +4,7 @@ import { FACADE } from '../gen/lots.js';
 import { RNG } from '../../core/rng.js';
 import { MATERIAL_INDEX as M } from '../materials/manifest.js';
 import { addFacadeKit } from './FacadeDetail.js';
+import { NAMES } from '../../config/names.js';
 
 const hex2rgb = (h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
 const SPACING = { [FACADE.curtain]: 1.6, [FACADE.punched]: 3.2, [FACADE.ribbon]: 2.6, [FACADE.deco]: 2.8, [FACADE.warehouse]: 5.5, [FACADE.house]: 3.0, [FACADE.balcony]: 1.8 };
@@ -175,41 +176,7 @@ export function buildShell(gb, b) {
       break;
     }
     case 'deco': {
-      // Art Deco: body with rounded corner(s), central fin/tower and neon trims
-      const loop = roundedRectLoop(b.x, b.z, b.w, b.d, Math.min(b.w, b.d) * 0.16, 4);
-      gb.walls(loop, base, y0 + H, PART.facade, { convex: true, smooth: false, vBase: -3 });
-      gb.cap(loop, y0 + H, true, PART.roof);
-      // parapet band in trim color
-      gb.setParams({ wall: b.trim });
-      slabRing(gb, roundedRectLoop(b.x, b.z, b.w + 0.4, b.d + 0.4, Math.min(b.w, b.d) * 0.16, 4), y0 + H - 0.2, y0 + H + 0.9, PART.solid);
-      // eyebrow ledges each floor
-      const floors = Math.floor(H / b.floorH);
-      for (let f = 1; f < floors; f++) {
-        const y = y0 + f * b.floorH + b.floorH * 0.82;
-        slabRing(gb, roundedRectLoop(b.x, b.z, b.w + 1.0, b.d + 1.0, Math.min(b.w, b.d) * 0.16, 4), y - 0.12, y, PART.solid);
-      }
-      // central fin with neon sign
-      const facing = b.facing || (b.x > 1932 ? 'e' : b.x > 1500 ? (rng.chance(0.5) ? 'e' : 'w') : 's');
-      const fx = facing === 'e' ? b.x + b.w / 2 : facing === 'w' ? b.x - b.w / 2 : b.x;
-      const fz = facing === 's' ? b.z + b.d / 2 : facing === 'n' ? b.z - b.d / 2 : b.z;
-      const finH = rng.float(4, 9);
-      const fw = facing === 'e' || facing === 'w' ? 1.2 : 3.2, fd = facing === 'e' || facing === 'w' ? 3.2 : 1.2;
-      gb.box(fx, y0 + H * 0.35, fz, fw, H * 0.65 + finH, fd, PART.solid);
-      gb.setParams({ wall: [0.1, 0.1, 0.12] });
-      // neon outline strip on fin & roofline
-      const nH = H * 0.65 + finH;
-      if (facing === 'e' || facing === 'w') {
-        const sx = fx + (facing === 'e' ? 0.62 : -0.62);
-        gb.box(sx, y0 + H * 0.35, fz - 1.7, 0.15, nH, 0.15, PART.neon);
-        gb.box(sx, y0 + H * 0.35, fz + 1.7, 0.15, nH, 0.15, PART.neon);
-      } else {
-        const sz = fz + (facing === 's' ? 0.62 : -0.62);
-        gb.box(fx - 1.7, y0 + H * 0.35, sz, 0.15, nH, 0.15, PART.neon);
-        gb.box(fx + 1.7, y0 + H * 0.35, sz, 0.15, nH, 0.15, PART.neon);
-      }
-      neonRing(gb, roundedRectLoop(b.x, b.z, b.w + 0.55, b.d + 0.55, Math.min(b.w, b.d) * 0.16, 4), y0 + H + 0.55, 0.22);
-      neonRing(gb, roundedRectLoop(b.x, b.z, b.w + 1.1, b.d + 1.1, Math.min(b.w, b.d) * 0.16, 4), y0 + b.floorH * 1.05, 0.14);
-      setFor(gb, b);
+      decoHotel(gb, b);
       break;
     }
     case 'house': {
@@ -410,6 +377,149 @@ function falseFront(gb, b, w, d) {
   gb.setParams({ wall: b.trim || [0.95, 0.95, 0.93] });
   for (const [cx, cz, L, alongZ] of faces) gb.obox(cx, y + (kind === 2 ? 1.2 : kind === 1 ? 0.7 : 0.9), cz, alongZ ? 0.45 : L + 0.5, 0.12, alongZ ? L + 0.5 : 0.45, PART.solid);
   setFor(gb, b);
+}
+
+// ---------- Art Deco hotels ----------
+const DECO_PASTEL = [[0.92, 0.66, 0.72], [0.62, 0.88, 0.78], [0.62, 0.78, 0.92], [0.94, 0.86, 0.56], [0.95, 0.74, 0.60], [0.78, 0.68, 0.92], [0.97, 0.95, 0.9], [0.70, 0.90, 0.88]];
+const DECO_NEON = [0xff3fa4, 0x3ff0ff, 0xb04fff, 0x4fff9a, 0xff9a3f, 0xff4060, 0x40a0ff];
+const DECO_VARIANTS = ['classic', 'tower', 'streamline', 'ziggurat', 'corner'];
+
+// which side faces the street (Ocean Drive hotels face the beach to the east)
+export function decoFacing(b) {
+  if (b.facing) return b.facing;
+  if (b.x > 1932) return 'e';
+  if (b.x > 1500) return hash01(b.seed, 20) < 0.5 ? 'e' : 'w';
+  return 's';
+}
+
+// Split a deco lot into one or more hotels along its street front. Each gets its own seed,
+// pastel, neon, height and variant. Pure: the same lot always gives the same hotels.
+export function decoHotels(b) {
+  if (b._hotels) return b._hotels;
+  const facing = decoFacing(b), ew = facing === 'e' || facing === 'w';
+  const L = ew ? b.d : b.w;
+  const n = L > 80 ? 3 : L > 50 ? 2 : 1;
+  const cuts = [0];
+  for (let i = 1; i < n; i++) cuts.push(i / n + (hash01(b.seed, 30 + i) - 0.5) * 0.12);
+  cuts.push(1);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const a = cuts[i], c = cuts[i + 1], len = (c - a) * L, mid = (a + c) / 2 - 0.5;
+    const seed = (b.seed * 31 + i * 977) % 1000003;
+    const dh = n > 1 ? Math.round((hash01(seed, 21) - 0.5) * 2) : 0; // -1, 0 or +1 floor
+    const h = Math.max(b.floorH * 2 + 0.5, Math.min(b.h + b.floorH, b.h + dh * b.floorH));
+    const gap = n > 1 ? 0.15 : 0; // hairline gap so neighbouring hotels read as separate buildings
+    const s = {
+      ...b, seed, h, _hotels: null, mats: null,
+      x: ew ? b.x : b.x + mid * L, z: ew ? b.z + mid * L : b.z,
+      w: ew ? b.w : len - gap, d: ew ? len - gap : b.d,
+      wall: n > 1 || hash01(seed, 22) < 0.3 ? DECO_PASTEL[Math.floor(hash01(seed, 23) * DECO_PASTEL.length)] : b.wall,
+      trim: hash01(seed, 24) < 0.5 ? [0.97, 0.97, 0.95] : DECO_PASTEL[Math.floor(hash01(seed, 25) * DECO_PASTEL.length)],
+      neon: n > 1 ? DECO_NEON[Math.floor(hash01(seed, 26) * DECO_NEON.length)] : b.neon,
+      facing,
+      variant: DECO_VARIANTS[Math.min(4, Math.floor(hash01(seed, 27) * 5))],
+      hotelName: NAMES.hotels[Math.floor(hash01(seed, 28) * NAMES.hotels.length)],
+    };
+    out.push(s);
+  }
+  b._hotels = out;
+  return out;
+}
+
+function decoHotel(gb, b) {
+  b._signs = [];
+  for (const s of decoHotels(b)) decoOne(gb, s, b);
+  setFor(gb, b);
+}
+
+function decoOne(gb, s, parent) {
+  const y0 = s.y0, H = s.h, base = y0 - 3, fh = s.floorH, v = s.variant, facing = s.facing;
+  const mn = Math.min(s.w, s.d);
+  const nx = facing === 'e' ? 1 : facing === 'w' ? -1 : 0, nz = facing === 's' ? 1 : facing === 'n' ? -1 : 0;
+  const tx = -nz, tz = nx;                       // along the front
+  const ew = nx !== 0, L = ew ? s.d : s.w, D = ew ? s.w : s.d;
+  const fx = s.x + nx * D / 2, fz = s.z + nz * D / 2;   // middle of the front face
+  const r = v === 'streamline' ? mn * 0.3 : mn * 0.14, seg = v === 'streamline' ? 6 : 4;
+  const loopAt = (grow) => roundedRectLoop(s.x, s.z, s.w + grow, s.d + grow, r + grow / 2, seg);
+  const along = (off, w, h, d, y, part) => gb.obox(fx + tx * off, y, fz + tz * off, ew ? d : w, h, ew ? w : d, part); // box on the front plane
+  setFor(gb, s);
+  // body
+  gb.walls(loopAt(0), base, y0 + H, PART.facade, { convex: true, smooth: false, vBase: -3 });
+  gb.cap(loopAt(0), y0 + H, true, PART.roof);
+  gb.setParams({ wall: s.trim });
+  slabRing(gb, loopAt(0.4), y0 + H - 0.2, y0 + H + 0.9, PART.solid);
+  const floors = Math.floor(H / fh);
+  if (v !== 'ziggurat') for (let f = 1; f < floors; f++) {
+    const y = y0 + f * fh + fh * 0.82;
+    slabRing(gb, loopAt(1.0), y - 0.12, y, PART.solid);
+  }
+  let signTop = y0 + H + 0.9, signX = fx, signZ = fz, blade = true;
+  if (v === 'streamline') {
+    // racing stripes wrapping the rounded corners: under the parapet and over the shopfronts
+    for (const yy of [y0 + H - 1.3, y0 + H - 1.0, y0 + H - 0.7, y0 + 4.2, y0 + 4.5]) slabRing(gb, loopAt(0.25), yy - 0.06, yy + 0.06, PART.solid);
+    gb.setParams({ wall: [0.85, 0.86, 0.88] });
+    gb.obox(s.x, y0 + H + 0.9, s.z, 0.25, 7, 0.25, PART.metal);
+    gb.obox(s.x, y0 + H + 5.5, s.z, ew ? 0.15 : 2.4, 0.12, ew ? 2.4 : 0.15, PART.metal);
+    signX = fx + tx * (L / 2 - r * 0.6) + nx * 0.6; signZ = fz + tz * (L / 2 - r * 0.6) + nz * 0.6;
+  } else if (v === 'tower') {
+    // central frontispiece tower with a stepped top
+    const tw = Math.min(8, L * 0.3), td = Math.min(6, D * 0.4), yT = y0 + H + fh * 1.2;
+    const cx = fx - nx * (td / 2 - 0.4), cz = fz - nz * (td / 2 - 0.4);
+    setFor(gb, s);
+    const tl = ew ? rectLoop(cx, cz, td, tw) : rectLoop(cx, cz, tw, td);
+    gb.walls(tl, base, yT, PART.facade, { convex: true, vBase: -3 });
+    gb.cap(tl, yT, true, PART.roof);
+    gb.setParams({ wall: s.trim });
+    gb.obox(cx, yT, cz, ew ? td * 0.8 : tw * 0.8, 1.3, ew ? tw * 0.8 : td * 0.8, PART.solid);
+    gb.obox(cx, yT + 1.3, cz, ew ? td * 0.5 : tw * 0.5, 1.3, ew ? tw * 0.5 : td * 0.5, PART.solid);
+    // stepped parapet blocks on the wings
+    for (const k of [-1, 1]) along(k * L * 0.3, 2.6, 1.4, 0.6, y0 + H + 0.9, PART.solid);
+    signTop = yT + 2.6; signX = cx + nx * (td / 2 + 0.3); signZ = cz + nz * (td / 2 + 0.3);
+  } else if (v === 'ziggurat') {
+    // stepped centre parapet and fluted pilasters framing the centre bay
+    gb.setParams({ wall: s.trim });
+    [[0.5, 1.3], [0.3, 2.6], [0.14, 3.9]].forEach(([fw, hh]) => along(0, L * fw, hh, 0.6, y0 + H + 0.9, PART.solid));
+    for (const off of [-2.4, -1.8, 1.8, 2.4]) along(off, 0.2, H - 3.6 + 0.9, 0.35, y0 + 3.6, PART.solid);
+    for (let f = 1; f < floors; f++) along(0, L + 0.6, 0.12, 0.5, y0 + f * fh + fh * 0.7, PART.solid); // a single front eyebrow per floor
+    signTop = y0 + H + 4.8; blade = false;
+  } else if (v === 'corner') {
+    // corner turret with stepped rings and a spire
+    const k = hash01(s.seed, 29) < 0.5 ? -1 : 1;
+    const rt = Math.min(3.4, mn * 0.18);
+    const cx = fx + tx * k * (L / 2 - rt * 0.9) - nx * rt * 0.5, cz = fz + tz * k * (L / 2 - rt * 0.9) - nz * rt * 0.5;
+    const yT = y0 + H + fh;
+    setFor(gb, s);
+    const tl = ellipseLoop(cx, cz, rt, rt, 16);
+    gb.walls(tl, base, yT, PART.facade, { convex: true, smooth: true, vBase: -3 });
+    gb.cap(tl, yT, true, PART.roof);
+    gb.setParams({ wall: s.trim });
+    slabRing(gb, ellipseLoop(cx, cz, rt + 0.35, rt + 0.35, 16), yT - 0.1, yT + 0.6, PART.solid);
+    gb.prism(ellipseLoop(cx, cz, rt * 0.65, rt * 0.65, 12), yT + 0.6, yT + 1.8, PART.solid, { convex: true, smooth: true, topPart: PART.solid });
+    gb.prism(ellipseLoop(cx, cz, rt * 0.35, rt * 0.35, 10), yT + 1.8, yT + 2.8, PART.solid, { convex: true, smooth: true, topPart: PART.solid });
+    gb.setParams({ wall: [0.85, 0.86, 0.88] });
+    gb.obox(cx, yT + 2.8, cz, 0.2, 4.5, 0.2, PART.metal);
+    signTop = yT; signX = cx + nx * (rt + 0.4); signZ = cz + nz * (rt + 0.4);
+  } else {
+    // classic: central fin
+    const finH = 4 + hash01(s.seed, 31) * 5, fw = ew ? 1.2 : 3.2, fd = ew ? 3.2 : 1.2;
+    gb.obox(fx, y0 + H * 0.35, fz, fw, H * 0.65 + finH, fd, PART.solid);
+    signTop = y0 + H + finH; signX = fx + nx * 0.7; signZ = fz + nz * 0.7;
+  }
+  // neon: roofline ring, ground-floor ring and strips on the sign blade / fin
+  gb.setParams({ emis: hex2rgb(s.neon ?? 0xff3fa4) });
+  neonRing(gb, loopAt(0.55), y0 + H + 0.55, 0.22);
+  neonRing(gb, loopAt(1.1), y0 + fh * 1.05, 0.14);
+  // front terrace (Ocean Drive café porch)
+  if (parent.district === 'deco') {
+    gb.setParams({ wall: [0.86, 0.84, 0.8], mat: [M.terrazzo, 255] });
+    const cx = fx + nx * 1.6, cz = fz + nz * 1.6, len = L * 0.85;
+    gb.obox(cx, y0 - 0.4, cz, ew ? 3.2 : len, 0.85, ew ? len : 3.2, PART.solid);
+    gb.setParams({ wall: s.trim, mat: [s.mats?.[0] ?? 255, 255] });
+    gb.obox(fx + nx * 3.1, y0 + 0.45, fz + nz * 3.1, ew ? 0.25 : len, 0.75, ew ? len : 0.25, PART.solid);
+  }
+  // remember where the neon name sign goes (HotelSigns.js)
+  parent._signs.push({ name: s.hotelName, neon: s.neon ?? 0xff3fa4, blade, x: signX, z: signZ, y: blade ? Math.max(y0 + 4.5, signTop - 7.5) : signTop - 3.4, top: signTop, nx, nz, tx, tz, L, variant: v });
+  setFor(gb, s);
 }
 
 // Houses: classic, main block + lower wing, corner tower, modern stacked cubes or split-level.

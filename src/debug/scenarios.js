@@ -52,6 +52,8 @@ export const SCENARIOS = [
   ['Look', 'Storm over Sunset Heights', (g) => { world(g, 16, 'storm'); const d = district(g, 'heights'); teleport(g, d.x, d.z); }],
   ['Look', 'Skyline from the bay (helicopter)', (g) => { world(g, 19, 'clear'); teleport(g, 900, -300); drive(g, 'heli', { air: 140 }); }],
   ['Architecture', 'Ocean Drive Art Deco at noon', (g) => { world(g, 12, 'clear'); teleport(g, 1989, 198); }],
+  ['Architecture', 'Ocean Drive hotels at dusk', (g) => { world(g, 18.6, 'clear'); teleport(g, 1975, 60); }],
+  ['Architecture', 'Ocean Drive neon at night', (g) => { world(g, 22, 'clear'); teleport(g, 1975, 60); }],
   ['Architecture', 'Calle Sol storefronts', (g) => { world(g, 15, 'clear'); teleport(g, -701, 193); }],
   ['Architecture', 'Suburban street (tile roofs, porches)', (g) => { world(g, 16, 'clear'); teleport(g, -1869, 2489); }],
   ['Architecture', 'Eastside brick blocks', (g) => { world(g, 10, 'clear'); teleport(g, -797, -2456); }],

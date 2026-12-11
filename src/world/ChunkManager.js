@@ -7,6 +7,7 @@ import { buildRoadGeometry, createRoadMaterial } from './RoadMesh.js';
 import { GeoBuilder } from './buildings/GeoBuilder.js';
 import { buildShell } from './buildings/BuildingFactory.js';
 import { addFacadeKit } from './buildings/FacadeDetail.js';
+import { buildChunkSigns } from './buildings/HotelSigns.js';
 import { createFacadeMaterial } from '../render/materials/facade.js';
 import { Vegetation } from './Vegetation.js';
 import { buildChunkProps, createPoolMaterial, createLightPoolMaterial } from './Props.js';
@@ -103,6 +104,9 @@ export class ChunkManager {
     c.near = buildChunkProps(this.world, c.ci, c.cj, this.mats, { kitLevel: level });
     this.root.add(c.near);
     this.stats.near++;
+    // neon name signs on the Art Deco hotels
+    const signs = buildChunkSigns(this.world.chunkBuildings[this.world.chunkKey(c.cx, c.cz)], buildShell);
+    if (signs) c.near.add(signs);
     // the 3D facade kit is built in time-sliced steps afterwards (see stepKits)
     if (level) {
       const blds = this.world.chunkBuildings[this.world.chunkKey(c.cx, c.cz)].filter((b) => b.shape !== 'model');

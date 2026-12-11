@@ -157,6 +157,14 @@ vec3 fNw = normalize(vWNorm); float fAO = 1.0;
     // no window in a cell that would wrap around the corner of this face
     float inSpan = step(vSpan.x - 0.01, cid.x * cell.x) * step((cid.x + 1.0) * cell.x, vSpan.y + 0.01);
     win *= inSpan; valid *= inSpan;
+    // Art Deco pilaster cells: porthole windows on some buildings, glass-block strips on others
+    float port = 0.0, pr = 9.0, gblock = 0.0;
+    if (st == 3 && !ground && valid < 0.5 && inSpan > 0.5 && uv.y > 0.35 && uv.y < topH - 0.7) {
+      float bh = hash11(seed * 0.713 + 0.37);
+      if (bh < 0.6) { pr = length((f - vec2(0.5, 0.55)) * cell); port = step(pr, 0.48); }
+      else if (bh < 0.85) gblock = rectMask(f, vec2(0.34, 0.0), vec2(0.66, 1.0));
+    }
+    win = max(win, port);
     float fw = max(fwidth(g.x), fwidth(g.y));
     float aa = smoothstep(0.22, 0.75, fw);
 
@@ -197,6 +205,7 @@ vec3 fNw = normalize(vWNorm); float fAO = 1.0;
     if (st == 2 && !ground) frame = max(frame, 1.0 - step(0.03, abs(fm.y - winH * 0.72)));
     if (ground) frame = max(frame, 1.0 - step(0.04, abs(fm.y - winH * 0.82)));
     frame *= onGlass;
+    if (port > 0.5) { onGlass = 1.0; revealSide = 0.0; frame = step(0.4, pr); cuvG = cuv; fG = f; }
     vec3 frameC = hash11(seed * 3.1) < 0.5 ? vec3(0.86, 0.86, 0.84) : (hash11(seed * 5.7) < 0.5 ? vec3(0.62, 0.64, 0.66) : vec3(0.16, 0.15, 0.14));
 
     // ---- glass + interior ----
@@ -237,6 +246,14 @@ vec3 fNw = normalize(vWNorm); float fAO = 1.0;
     dR = mix(dR, 0.35, frame * win);
     float dM = mix(0.0, reflective ? 0.85 : 0.6, glassM);
     dM = mix(dM, 0.5, frame * win * step(0.3, frameC.r) * (1.0 - step(0.8, frameC.r)));
+    if (gblock > 0.5 && aa < 0.99) {
+      // glass block: a grid of pale translucent blocks, glowing softly at night
+      vec2 gbk = fract(vec2(uv.x / 0.2, uv.y / 0.2));
+      float mortar = 1.0 - rectMask(gbk, vec2(0.08), vec2(0.92));
+      vec3 gbC = mix(vec3(0.78, 0.86, 0.9), vec3(0.92), vnoise(uv * 9.0)) * (1.0 - mortar * 0.35);
+      dD = mix(dD, gbC, gblock); dR = mix(dR, 0.12, gblock); dM = mix(dM, 0.15, gblock);
+      dE += gblock * (1.0 - mortar) * vec3(1.0, 0.85, 0.65) * (0.02 + uNight * 0.35);
+    }
     if (win > 0.5) fNw = N; // flat glass and smooth reveals
     fAO = mix(wallAO, 1.0, win);
     fD = mix(dD, avgD, aa); fE = mix(dE, avgE, aa);
@@ -326,6 +343,6 @@ export function createFacadeMaterial() {
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= fAO; reflectedLight.indirectSpecular *= mix(1.0, fAO, 0.6);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = fE;');
   };
-  m.customProgramCacheKey = () => 'facade-v3';
+  m.customProgramCacheKey = () => 'facade-v4';
   return m;
 }

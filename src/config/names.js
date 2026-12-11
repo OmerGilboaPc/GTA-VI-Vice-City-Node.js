@@ -29,6 +29,10 @@ export const NAMES = {
     rural: 'Sawgrass Plains',
   },
   protagonist: 'Dax Moreno',
+  // neon names on the Art Deco hotels (original names)
+  hotels: ['The Coral Reef', 'Flamingo Park', 'Starlite', 'Tidewater', 'Sea Breeze', 'The Seahorse', 'Moonglow', 'Palm Crest',
+    'Azure Bay', 'The Marlin Arms', 'Sunbeam', 'Pelican Court', 'Neptune', 'Blue Lagoon', 'The Coconut', 'Paradise Isle',
+    'Silver Sands', 'Gulfstream', 'Hibiscus', 'The Mermaid', 'Royal Palm Court', 'Lido Shore', 'Starfish', 'The Saltwater'],
   radio: [
     { id: 'off', name: 'Radio Off' },
     { id: 'neon', name: 'NEON 104.7', genre: 'Synthwave' },
