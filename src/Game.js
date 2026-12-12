@@ -10,6 +10,7 @@ import { ModelLibrary } from './world/models/ModelLibrary.js';
 import { MaterialLibrary } from './world/materials/MaterialLibrary.js';
 import { M as MATU } from './render/globals.js';
 import { ChunkManager } from './world/ChunkManager.js';
+import { GroundCover } from './world/GroundCover.js';
 import { buildLandmarks, buildLampPoints } from './world/Props.js';
 import { QUALITY_PRESETS, DEFAULT_QUALITY } from './config/quality.js';
 import { Input } from './core/Input.js';
@@ -79,8 +80,11 @@ export class Game {
     this.input = new Input(this.gfx.canvas);
     this.sky = new Sky(this.gfx.renderer, this.scene);
     this.sky.setShadowQuality(this.quality.shadowMap, this.quality.shadowRange);
+    this.sky.setCascades(this.camera, this.quality.csm || 0, this.quality.csmFar || 1500, this.quality.csmSize || 2048);
     this.water = new Water(this.scene, this.world, this.quality.waterSegments);
     this.chunks = new ChunkManager(this.scene, this.world, this.quality);
+    this.groundCover = new GroundCover(this.scene, this.world);
+    this.groundCover.setEnabled(!!this.quality.groundCover);
     await step(0.31, 'Unpacking the skyline');
     try {
       this.models = await new ModelLibrary().load((p) => onProgress?.(0.31 + p * 0.05, 'Unpacking the skyline'));
@@ -180,6 +184,7 @@ export class Game {
     for (let i = 0; i < 60; i++) { this.traffic.update(0.1); this.peds.update(0.1); }
     // compile shaders up-front so the first frames do not hitch
     await step(0.97, 'Warming up shaders');
+    this.sky.csm?.patchScene(this.scene);
     this.gfx.renderer.compile(this.scene, this.camera);
     onProgress?.(1, 'Ready');
   }
@@ -281,8 +286,10 @@ export class Game {
     localStorage.setItem('pl.quality', key);
     this.gfx.setQuality(this.quality);
     this.sky.setShadowQuality(this.quality.shadowMap, this.quality.shadowRange);
+    this.sky.setCascades(this.camera, this.quality.csm || 0, this.quality.csmFar || 1500, this.quality.csmSize || 2048);
     this.chunks.setQuality(this.quality);
     const q = this.quality;
+    this.groundCover.setEnabled(!!q.groundCover);
     this.localLights.setCount(q.localLights ?? 0, !!q.headlightShadows);
     this.waterReflection.setScale(q.waterReflection || 0);
     this.cityProbe.setEnabled(!!q.cityReflections);
@@ -354,6 +361,7 @@ export class Game {
     this.humans.update(humans, this.camera.position);
     const focus = this.controller === this.freeCam ? this.camera.position : this.cameraRig.focus;
     this.sky.update(this.paused ? 0 : dt, focus);
+    this.groundCover?.update(this.camera.position);
     this.sky.updateEnv();
     this.water.update(this.camera.position);
     this.landmarks.userData.animate(this.time);

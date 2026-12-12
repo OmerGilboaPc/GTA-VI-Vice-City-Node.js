@@ -28,7 +28,7 @@ export function createRoadMaterial() {
         if (kind < 1.5) {
           vec3 asphalt = mix(vec3(0.085, 0.083, 0.08), vec3(0.15, 0.146, 0.14), n1);
           // aggregate: fine speckle of lighter stones, fading out with distance
-          float agg = step(0.82, hash12(floor(p * 22.0))) * 0.35 + hash12(floor(p * 9.0)) * 0.12;
+          float agg = step(0.82, hash12(floor(p * 22.0))) * 0.35 * (1.0 - smoothstep(8.0, 30.0, camD)) + (vnoise(p * 9.0) - 0.5) * 0.12; // stones fade before they alias into squares
           asphalt *= 0.9 + (n2 * 0.12 + n3 * 0.08 + agg) * fine;
           float patchy = smoothstep(0.62, 0.66, vnoise(p * 0.11 + 7.0));
           asphalt = mix(asphalt, asphalt * 0.72, patchy * 0.5);
@@ -64,6 +64,46 @@ export function createRoadMaterial() {
             float stopB = sigB * step(L - trim - 4.7, s) * step(s, L - trim - 4.2) * step(0.0, a);
             float white = clamp(edge + dash + zebra + stopA + stopB, 0.0, 1.0);
             float wear = 0.75 + 0.25 * n2;
+            // ---- wear and street furniture in the asphalt ----
+            float rw = uRoadWear;
+            // oil drip line down the middle of each lane
+            float lp = fract(aa / max(0.1, (roadHalf - 0.6) / max(lanes, 1.0)));
+            col *= 1.0 - smoothstep(0.1, 0.0, abs(lp - 0.52)) * 0.18 * rw * (0.5 + n2);
+            // patch repairs: fresher, darker asphalt with a sealed black seam
+            vec2 pc = vec2(floor((a + 40.0) / 2.6), floor(s / 19.0));
+            float ph = hash12(pc + L * 0.01);
+            if (ph < 0.22 * rw) {
+              vec2 pf = vec2(fract((a + 40.0) / 2.6), fract(s / 19.0));
+              vec2 pa = vec2(0.08 + ph * 0.6, 0.1 + hash12(pc + 3.0) * 0.4), pb = pa + vec2(0.55, 0.2 + hash12(pc + 5.0) * 0.3);
+              float inP = step(pa.x, pf.x) * step(pf.x, pb.x) * step(pa.y, pf.y) * step(pf.y, pb.y);
+              vec2 dm = min(pf - pa, pb - pf) * vec2(2.6, 19.0);
+              float seam = inP * (1.0 - smoothstep(0.04, 0.09, min(dm.x, dm.y)));
+              col = mix(col, col * 0.72 + vec3(0.004), inP * 0.8);
+              col = mix(col, vec3(0.03), seam * 0.85 * fine);
+              rough = mix(rough, 0.78, inP);
+            }
+            // manhole covers and storm drains
+            float mc = floor(s / 31.0), mh = hash12(vec2(mc, L));
+            if (mh < 0.55 * rw && lanes >= 1.0) {
+              float laneW = (roadHalf - 0.6) / max(lanes, 1.0);
+              float mu = (0.3 + (floor(mh * 9.0) - floor(mh * 9.0 / lanes) * lanes + 0.5) * laneW) * (hash12(vec2(mc, 7.0)) < 0.5 ? -1.0 : 1.0);
+              vec2 md = vec2(a - mu, s - (mc + 0.5) * 31.0);
+              float r = length(md);
+              float cover = 1.0 - smoothstep(0.32, 0.34, r);
+              float ring = smoothstep(0.28, 0.3, r) * cover;
+              float grid = step(0.5, fract(md.x * 7.0)) * step(0.5, fract(md.y * 7.0));
+              col = mix(col, mix(vec3(0.16, 0.15, 0.14), vec3(0.24, 0.23, 0.21), grid) * (1.0 - ring * 0.5), cover);
+              rough = mix(rough, 0.45, cover);
+              // drain grate at the kerb
+              vec2 dd = vec2(aa - (roadHalf - 0.35), md.y + 6.0);
+              float drain = step(abs(dd.x), 0.25) * step(abs(dd.y), 0.45);
+              col = mix(col, vec3(0.05) + step(0.5, fract(dd.y * 9.0)) * 0.1, drain);
+            }
+            // gutter grime along the kerb
+            float gut = smoothstep(roadHalf - 0.9, roadHalf - 0.15, aa) * mid;
+            col = mix(col, col * vec3(1.15, 1.08, 0.95) * 0.85 + vec3(0.03, 0.025, 0.015), gut * 0.55 * rw);
+            // chipped, sun-faded paint
+            wear *= mix(1.0, step(0.28, vnoise(p * 5.0)) * 0.8 + 0.2 * n3, 0.6 * rw * fine);
             col = mix(col, vec3(0.85, 0.62, 0.12) * wear, yellow * wear);
             col = mix(col, vec3(0.82) * wear, white * wear);
             paint = max(yellow, white);
@@ -118,7 +158,7 @@ export function createRoadMaterial() {
           normal = normalize(normal + (viewMatrix * vec4(g2.x, 0.0, g2.y, 0.0)).xyz);
         }`);
   };
-  m.customProgramCacheKey = () => 'road-v4';
+  m.customProgramCacheKey = () => 'road-v6';
   return m;
 }
 

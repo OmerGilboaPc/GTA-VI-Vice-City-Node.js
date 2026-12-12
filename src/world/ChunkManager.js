@@ -9,6 +9,7 @@ import { buildShell } from './buildings/BuildingFactory.js';
 import { addFacadeKit } from './buildings/FacadeDetail.js';
 import { buildChunkSigns, shopSignSettings } from './buildings/HotelSigns.js';
 import { yardSettings } from './buildings/HouseYard.js';
+import { dressingSettings } from './StreetDressing.js';
 import { createFacadeMaterial } from '../render/materials/facade.js';
 import { Vegetation } from './Vegetation.js';
 import { buildChunkProps, createPoolMaterial, createLightPoolMaterial } from './Props.js';
@@ -56,6 +57,13 @@ export class ChunkManager {
     this.viewDistance = q.viewDistance; this.detailRadius = q.detailRadius; this.vegRadius = q.palmRadius;
     this.setKitLevel(q.facadeKit ?? 0, prevKit);
     this.setYardsAndSigns(q.houseYards ?? true, q.shopSigns ?? true);
+    this.setDressing(q.streetDressing ?? true);
+  }
+  // utility poles, wires, hydrants and signs on or off (collision is registered either way)
+  setDressing(on) {
+    if (dressingSettings.enabled === on) return;
+    dressingSettings.enabled = on;
+    if (this.chunks) this.rebuildNear();
   }
   // house yards / shop-name signs on or off; a change rebuilds the near chunks
   setYardsAndSigns(yards, signs) {

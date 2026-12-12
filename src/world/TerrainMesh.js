@@ -1,6 +1,7 @@
 // Terrain chunk meshes (two LODs) and the procedural ground material.
 import { GLSL_GROUND, GROUND_LAYERS, attachGroundUniforms } from '../render/materials/groundDetail.js';
 import * as THREE from 'three';
+import { isLawn } from './lawns.js';
 import { WORLD } from './gen/layout.js';
 import { GROUND } from './gen/terrain.js';
 import { G } from '../render/globals.js';
@@ -62,7 +63,7 @@ export function createTerrainMaterial() {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = tRough;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(tNw, 0.0)).xyz);');
   };
-  m.customProgramCacheKey = () => 'terrain-v3';
+  m.customProgramCacheKey = () => 'terrain-v4';
   return m;
 }
 
@@ -94,7 +95,9 @@ export function buildTerrainGeometry(world, ci, cj, step) {
     const dx = H(i + 1, j) - H(i - 1, j), dz = H(i, j + 1) - H(i, j - 1);
     const nx = -dx / (2 * res), nz = -dz / (2 * res), L = Math.hypot(nx, 1, nz);
     nor[k * 3] = nx / L; nor[k * 3 + 1] = 1 / L; nor[k * 3 + 2] = nz / L;
-    const gt = T.ground[Math.min(gh - 1, j) * gw + Math.min(gw - 1, i)];
+    let gt = T.ground[Math.min(gh - 1, j) * gw + Math.min(gw - 1, i)];
+    // house lots are lawns, even where the district or the road stamping paved the ground
+    if ((gt === GROUND.pavement || gt === GROUND.tarmac) && isLawn(world, minX + i * res, minZ + j * res, 4)) gt = GROUND.grass;
     tw[k * 4] = gt === GROUND.sand ? 255 : 0;
     tw[k * 4 + 1] = gt === GROUND.pavement || gt === GROUND.tarmac ? 255 : 0;
     tw[k * 4 + 2] = gt === GROUND.mud ? 255 : 0;

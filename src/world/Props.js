@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GeoBuilder, PART, rectLoop, ellipseLoop, roundedRectLoop } from './buildings/GeoBuilder.js';
 import { buildDetail } from './buildings/BuildingFactory.js';
 import { houseYard, poolCage, yardSettings } from './buildings/HouseYard.js';
+import { dressChunk, dressingSettings } from './StreetDressing.js';
 import { RNG, hash2 } from '../core/rng.js';
 import { G } from '../render/globals.js';
 import { GLSL_NOISE } from '../render/shaderLib.js';
@@ -168,6 +169,25 @@ function plane(gb, x, y, z, rot, scale, livery) {
   for (const sx of [-1, 1]) gb.box(...P(sx * 6 * scale, R * 0.3, 1 * scale).slice(0, 1), y + R * 0.1, P(sx * 6 * scale, 0, 1 * scale)[2], 1.6 * scale, 1.6 * scale, 3.5 * scale, PART.metal);
 }
 
+// The pool beside a building, if it has one: [x, y, z, w, d] (water size; the deck adds 1.2 m
+// round it). Deterministic, shared by the props and the grass ground cover.
+export function buildingPool(world, b) {
+  if (!b.pool) return null;
+  const prng = new RNG(b.seed + 5);
+  if (b.shape === 'house') {
+    const back = { n: [0, 1], s: [0, -1], e: [-1, 0], w: [1, 0] }[b.facing] || [0, 1];
+    const px = b.x + back[0] * (b.w / 2 + 5), pz = b.z + back[1] * (b.d / 2 + 5);
+    if (world.T.sd[world.idx(px, pz)] <= 3) return null;
+    return [px, b.y0, pz, back[0] ? 4 : prng.float(6, 9), back[0] ? prng.float(6, 9) : 4];
+  }
+  const side = prng.chance(0.5) ? 1 : -1;
+  const px = b.x + side * (b.w / 2 + 9), pz = b.z;
+  const key = world.chunkKey(b.x, b.z);
+  const occupied = (world.chunkBuildings[key] || []).some((o) => o !== b && Math.abs(o.x - px) < o.w / 2 + 8 && Math.abs(o.z - pz) < o.d / 2 + 10);
+  if (occupied || world.T.sd[world.idx(px, pz)] <= 4) return null;
+  return [px, b.y0, pz, 9, Math.min(22, b.d * 0.7)];
+}
+
 // ---------- per-chunk detail props ----------
 const NOCOL = { addBox() {}, addCircle() {}, addWall() {}, addDeck() {} };
 export function buildChunkProps(world, ci, cj, mats, opts = {}) {
@@ -187,23 +207,11 @@ export function buildChunkProps(world, ci, cj, mats, opts = {}) {
     buildDetail(gb, b, 0, opts.kitLevel ?? 0);
     if (b.shape === 'house') houseYard(yardSettings.enabled ? gb : new GeoBuilder(), b, col);
     gb.setParams({ mat: [255, 255] }); // props after this point use procedural shading
-    if (b.pool) {
-      const prng = new RNG(b.seed + 5);
-      if (b.shape === 'house') {
-        const back = { n: [0, 1], s: [0, -1], e: [-1, 0], w: [1, 0] }[b.facing] || [0, 1];
-        const px = b.x + back[0] * (b.w / 2 + 5), pz = b.z + back[1] * (b.d / 2 + 5);
-        if (world.T.sd[world.idx(px, pz)] > 3) {
-          const p = [px, b.y0, pz, back[0] ? 4 : prng.float(6, 9), back[0] ? prng.float(6, 9) : 4];
-          pools.push(p);
-          // Florida screen enclosure over some back-yard pools
-          if (yardSettings.enabled && (((b.seed * 2654435761) >>> 0) / 4294967296) < 0.45) poolCage(gb, ...p);
-        }
-      } else {
-        const side = prng.chance(0.5) ? 1 : -1;
-        const px = b.x + side * (b.w / 2 + 9), pz = b.z;
-        const occupied = (world.chunkBuildings[key] || []).some((o) => o !== b && Math.abs(o.x - px) < o.w / 2 + 8 && Math.abs(o.z - pz) < o.d / 2 + 10);
-        if (!occupied && world.T.sd[world.idx(px, pz)] > 4) pools.push([px, b.y0, pz, 9, Math.min(22, b.d * 0.7)]);
-      }
+    const p = buildingPool(world, b);
+    if (p) {
+      pools.push(p);
+      // Florida screen enclosure over some back-yard pools
+      if (b.shape === 'house' && yardSettings.enabled && (((b.seed * 2654435761) >>> 0) / 4294967296) < 0.45) poolCage(gb, ...p);
     }
   }
   for (const p of pools) poolAt(gb, pool, ...p);
@@ -224,6 +232,9 @@ export function buildChunkProps(world, ci, cj, mats, opts = {}) {
   }
   // traffic signals
   for (const n of world.R.nodes) if (n.signal && inC(n.x, n.z)) trafficSignal(gb, n, world);
+
+  // utility poles and power lines, hydrants, street-name signs
+  dressChunk(dressingSettings.enabled ? gb : new GeoBuilder(), world, key, inC, col); // collision either way
 
   // benches & bins along urban sidewalks
   for (const r of world.chunkRoads[key]) {

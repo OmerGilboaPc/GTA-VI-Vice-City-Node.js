@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { M } from '../render/globals.js';
 import { kitStats } from '../world/buildings/FacadeDetail.js';
+import { groundCoverSettings } from '../world/GroundCover.js';
+import { dressingSettings } from '../world/StreetDressing.js';
 import { houseVariant, decoHotels, warehouseVariant, condoVariant, officeVariant, officeSunshade, glassVariant, shopUnits } from '../world/buildings/BuildingFactory.js';
 import { yardBoundary, yardSettings } from '../world/buildings/HouseYard.js';
 import { shopSignSettings } from '../world/buildings/HotelSigns.js';
@@ -17,6 +19,28 @@ export function registerRenderDebug(dbg, g) {
     .slider('Light search range (m)', () => ll.range, (v) => { ll.range = v; }, { min: 60, max: 400, step: 10 })
     .toggle('Headlight shadows', () => ll.head.castShadow, (v) => { ll.head.castShadow = v; })
     .info('Active lights', () => `${ll.lights.filter((l) => l.intensity > 0).length}/${ll.count} · headlight ${ll.head.intensity > 0 ? 'on' : 'off'}`);
+  gr.group('Cascaded shadows & light')
+    .select('Shadow cascades', [[0, 'off (single map)'], [2, '2'], [3, '3'], [4, '4']], () => g.sky.csm?.cascades ?? 0, (v) => { g.sky.setCascades(g.camera, Number(v), g.sky.csm?.maxFar ?? 1500, g.sky.csm?.size ?? 2048); g.sky.csm?.patchScene(g.scene); })
+    .slider('Cascade distance (m)', () => g.sky.csm?.maxFar ?? 1500, (v) => { if (g.sky.csm) { g.sky.csm.maxFar = v; g.sky.csm.forceUpdate(); } }, { min: 300, max: 4000, step: 100 })
+    .select('Cascade map size', [1024, 2048, 4096], () => g.sky.csm?.size ?? 2048, (v) => { if (g.sky.csm?.cascades) g.sky.setCascades(g.camera, g.sky.csm.cascades, g.sky.csm.maxFar, Number(v)); })
+    .slider('Far cascade update every N frames', () => g.sky.csm?.farEvery ?? 4, (v) => { if (g.sky.csm) g.sky.csm.farEvery = v; }, { min: 1, max: 12, step: 1 })
+    .slider('Cascade bias ×', () => g.sky.csm?.biasScale ?? 1, (v) => { if (g.sky.csm) g.sky.csm.biasScale = v; }, { min: 0.2, max: 4, step: 0.1 })
+    .info('Cascades', () => { const c = g.sky.csm; return c?.cascades ? c.lights.map((l, i) => `#${i} ${Math.round(l.shadow.camera.right * 2)} m`).join(' · ') + ` · ${c.materials.size} materials` : 'off'; })
+    .slider('Sun strength ×', () => g.sky.sunMul, (v) => { g.sky.sunMul = v; }, { min: 0.3, max: 2.5, step: 0.05 })
+    .slider('Sky fill ×', () => g.sky.fillMul, (v) => { g.sky.fillMul = v; }, { min: 0.1, max: 2, step: 0.05 })
+    .slider('Environment light ×', () => g.sky.envMul ?? 1, (v) => { g.sky.envMul = v; g.sky.updateEnv(true); }, { min: 0, max: 2, step: 0.05 })
+    .slider('Filmic contrast', () => gu.uFilm.value, (v) => { gu.uFilm.value = v; }, { min: 0, max: 2.5, step: 0.05 });
+  gr.group('Surfaces & ground')
+    .slider('Glass panel variation', () => M.uGlassVar.value, (v) => { M.uGlassVar.value = v; }, { min: 0, max: 2, step: 0.05 })
+    .slider('Glass reflections ×', () => M.uGlassRefl.value, (v) => { M.uGlassRefl.value = v; }, { min: 0, max: 3, step: 0.05 })
+    .slider('Roof weathering', () => M.uRoofWear.value, (v) => { M.uRoofWear.value = v; }, { min: 0, max: 2, step: 0.05 })
+    .slider('Road wear (patches, manholes, gutters)', () => M.uRoadWear.value, (v) => { M.uRoadWear.value = v; }, { min: 0, max: 2, step: 0.05 })
+    .toggle('Grass ground cover', () => groundCoverSettings.enabled, (v) => g.groundCover.setEnabled(v))
+    .slider('Grass density (tufts / m²)', () => groundCoverSettings.density, (v) => g.groundCover.setDensity(v), { min: 0.5, max: 12, step: 0.5 })
+    .slider('Grass radius (m)', () => groundCoverSettings.radius, (v) => g.groundCover.setRadius(v), { min: 20, max: 150, step: 5 })
+    .info('Grass', () => `${g.groundCover.stats.tiles} tiles · ${(g.groundCover.stats.blades / 1000).toFixed(0)}k blades`)
+    .toggle('Street dressing (poles, power lines, hydrants, signs)', () => dressingSettings.enabled, (v) => g.chunks.setDressing(v))
+    .slider('Utility pole spacing (m)', () => dressingSettings.span, (v) => { dressingSettings.span = v; g.chunks.rebuildNear(); }, { min: 24, max: 70, step: 2 });
   gr.group('Reflections')
     .toggle('City reflections (cube probe)', () => cp.enabled, (v) => cp.setEnabled(v))
     .slider('Probe face interval (s)', () => cp.interval, (v) => { cp.interval = v; }, { min: 0.02, max: 1, step: 0.02 })

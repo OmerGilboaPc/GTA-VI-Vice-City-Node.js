@@ -24,13 +24,13 @@ const GradeShader = {
     tDiffuse: { value: null }, uNight: G.uNight, uDusk: G.uDusk, uTime: G.uTime,
     uVignette: { value: 0.22 }, uSat: { value: 1.03 }, uFlash: { value: 0 }, uDamage: { value: 0 }, uWasted: { value: 0 },
     uRain: { value: 0 }, uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) }, uSharpen: { value: 0.25 },
-    uSpeed: { value: 0 }, uLensRain: { value: 1 }, uMotionBlur: { value: 1 },
+    uSpeed: { value: 0 }, uLensRain: { value: 1 }, uMotionBlur: { value: 1 }, uFilm: { value: 1 },
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse; uniform float uNight; uniform float uDusk; uniform float uTime;
     uniform float uVignette; uniform float uSat; uniform float uFlash; uniform float uDamage; uniform float uWasted; uniform float uRain;
-    uniform vec2 uTexel; uniform float uSharpen; uniform float uSpeed; uniform float uLensRain; uniform float uMotionBlur;
+    uniform vec2 uTexel; uniform float uSharpen; uniform float uSpeed; uniform float uLensRain; uniform float uMotionBlur; uniform float uFilm;
     varying vec2 vUv;
     float h12(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
     // raindrops on the lens: a few drops per cell that slide down and refract the image
@@ -76,6 +76,17 @@ const GradeShader = {
       }
       col = mix(col, col * 1.08 + 0.01, dropMask * uRain * uLensRain * 0.5);
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      // filmic contrast: a log-space S around mid-grey (deeper shadows, brighter lights; the
+      // Neutral tone mapper after this pass rolls the highlights off), plus cool shadows and warm
+      // highlights by day
+      if (uFilm > 0.0) {
+        float lc = max(l, 1e-4);
+        float lf = 0.18 * pow(lc / 0.18, 1.0 + 0.14 * uFilm);
+        col *= lf / lc; l = lf;
+        float dayK = uFilm * (1.0 - uNight) * (1.0 - uDusk * 0.6);
+        vec3 tone = mix(vec3(0.95, 0.99, 1.06), vec3(1.04, 1.0, 0.95), smoothstep(0.03, 0.5, l));
+        col *= mix(vec3(1.0), tone, dayK * 0.6);
+      }
       // saturation (a touch more at dusk for the neon/pastel look)
       col = mix(vec3(l), col, uSat + uDusk * 0.06 - uWasted * 1.0);
       // split toning: magenta-ish highlights at dusk, teal shadows at night

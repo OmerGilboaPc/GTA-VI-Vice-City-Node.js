@@ -1,6 +1,7 @@
 // Procedural sky (gradient atmosphere, sun, moon, stars, two cloud layers), time of day,
 // sun/moon/hemisphere lighting and environment-map regeneration.
 import * as THREE from 'three';
+import { CityShadows } from './CityShadows.js';
 import { G } from './globals.js';
 import { GLSL_NOISE } from './shaderLib.js';
 import { clamp, lerp, smoothstep } from '../core/math.js';
@@ -115,9 +116,18 @@ export class Sky {
     this.fog = new THREE.FogExp2(0xbcd6ec, 0.00018);
     scene.fog = this.fog;
     this.exposure = 0.9;
+    this.sunMul = 1.3; this.fillMul = 0.62; // daylight balance (Graphics debug sliders)
     this.weatherDim = 0; this.fogBoost = 0;
     this.update(0, new THREE.Vector3());
     this.updateEnv();
+  }
+
+  // cascaded shadows over the whole view (CityShadows); 0 cascades = the single sun shadow box
+  setCascades(camera, cascades, far, size) {
+    this.csm ??= new CityShadows(this.scene, camera);
+    this.csm.configure(cascades, far, size);
+    this.sun.castShadow = !this.csm.enabled;
+    this.sun.visible = !this.csm.enabled;
   }
 
   setShadowQuality(size, range) {
@@ -182,6 +192,11 @@ export class Sky {
     this.sun.target.position.set(fx, camPos.y * 0 + 0, fz);
     this.sun.position.set(fx + lightDir.x * dist, lightDir.y * dist, fz + lightDir.z * dist);
     this.sun.target.updateMatrixWorld();
+    // daylight contrast: a stronger sun against a weaker sky fill (multipliers fade out at night)
+    const day = 1 - night;
+    this.sun.intensity *= lerp(1, this.sunMul, day);
+    this.hemi.intensity *= lerp(1, this.fillMul, day);
+    if (this.csm?.enabled) this.csm.update(lightDir, this.sun.color, this.sun.intensity);
 
     this.mesh.position.copy(camPos);
     G.uCamPos.value.copy(camPos);
@@ -200,6 +215,6 @@ export class Sky {
     this.envRT = rt;
     this.skyEnv = rt.texture;
     this.scene.environment = this.cityEnv || rt.texture; // CityProbe supplies a city capture when enabled
-    this.scene.environmentIntensity = lerp(0.42, 0.3, G.uNight.value);
+    this.scene.environmentIntensity = lerp(0.36, 0.3, G.uNight.value) * (this.envMul ?? 1);
   }
 }

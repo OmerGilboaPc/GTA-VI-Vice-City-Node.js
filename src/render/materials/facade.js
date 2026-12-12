@@ -31,6 +31,7 @@ uniform float uTime; uniform float uNight; uniform float uLitFrac; uniform float
 uniform highp sampler2DArray tMatA; uniform highp sampler2DArray tMatN; uniform highp sampler2DArray tMatR;
 uniform float uMatOn; uniform vec4 uMatInfo[${MAT_COUNT}]; uniform vec3 uMatAvg[${MAT_COUNT}];
 uniform float uNormalStr; uniform float uReveal; uniform float uWeathering; uniform float uMatFar; uniform float uTileMul;
+uniform float uGlassVar; uniform float uRoofWear; uniform float uGlassRefl;
 ${GLSL_NOISE}
 float rectMask(vec2 f, vec2 a, vec2 b) { return step(a.x, f.x) * step(f.x, b.x) * step(a.y, f.y) * step(f.y, b.y); }
 vec3 roomPalette(float h) {
@@ -91,7 +92,7 @@ vec2 planarUV(vec3 wp, vec3 N) {
 
 const FRAG_MAIN = /* glsl */`
 vec3 fD = vec3(0.8); float fR = 0.85; float fM = 0.0; vec3 fE = vec3(0.0);
-vec3 fNw = normalize(vWNorm); float fAO = 1.0;
+vec3 fNw = normalize(vWNorm); float fAO = 1.0; float fSpec = 1.0;
 {
   float part = floor(vMisc.x + 0.5);
   vec4 prm = floor(vParam + 0.5); vec4 msc = floor(vMisc + 0.5);
@@ -223,7 +224,14 @@ vec3 fNw = normalize(vWNorm); float fAO = 1.0;
     inside = mix(inside, (vec3(0.85, 0.82, 0.75) * (dayAmb * 2.5 + lit * lampC * (0.25 + 0.9 * uNight))), blind);
     float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
     bool reflective = st == 0 || st == 6;
-    vec3 glassD = vGlass * (reflective ? 0.55 : 0.25);
+    // per-panel variation: real curtain walls never reflect as one flat mirror (tint, polish,
+    // slightly warped panes); varied by blocks of panels at range so it does not shimmer
+    vec2 pid = aa > 0.5 ? floor(g / vec2(3.0, 2.0)) : cid;
+    float ph1 = hash12(pid + seed * 0.71 + 3.3), ph2 = hash12(pid.yx + seed * 1.9 + 7.1);
+    float pv = uGlassVar;
+    // coated curtain glass: dark body, strong tinted reflectance (metalness ~0.9 -> F0 0.3-0.5)
+    vec3 glassD = (reflective ? vGlass * 0.85 + 0.08 : vGlass * 0.25) * (1.0 + (ph1 - 0.5) * 0.28 * pv);
+    glassD = mix(glassD, glassD.gbr * 0.9 + glassD * 0.1, step(0.93, ph2) * 0.35 * pv); // the odd replaced pane
     vec3 glassE = inside * (1.0 - fres) * (reflective ? 0.55 : 0.85);
     if (spandrel > 0.5 && !ground) { glassE *= 0.0; glassD = vGlass * 0.35; }
 
@@ -242,9 +250,10 @@ vec3 fNw = normalize(vWNorm); float fAO = 1.0;
     dD = mix(dD, revealC, revealSide);
     dD = mix(dD, frameC, frame * win);
     vec3 dE = glassE * glassM;
-    float dR = mix(wallR, reflective ? 0.04 : 0.08, glassM);
+    float gR = (reflective ? 0.03 : 0.08) + ph2 * 0.09 * pv;
+    float dR = mix(wallR, gR, glassM);
     dR = mix(dR, 0.35, frame * win);
-    float dM = mix(0.0, reflective ? 0.85 : 0.6, glassM);
+    float dM = mix(0.0, reflective ? 0.9 : 0.6, glassM);
     dM = mix(dM, 0.5, frame * win * step(0.3, frameC.r) * (1.0 - step(0.8, frameC.r)));
     if (gblock > 0.5 && aa < 0.99) {
       // glass block: a grid of pale translucent blocks, glowing softly at night
@@ -255,9 +264,16 @@ vec3 fNw = normalize(vWNorm); float fAO = 1.0;
       dE += gblock * (1.0 - mortar) * vec3(1.0, 0.85, 0.65) * (0.02 + uNight * 0.35);
     }
     if (win > 0.5) fNw = N; // flat glass and smooth reveals
+    if (glassM > 0.5 && reflective) fNw = normalize(N + (Tf * (ph1 - 0.5) + Bf * (ph2 - 0.5)) * 0.045 * pv); // oil-canning
     fAO = mix(wallAO, 1.0, win);
     fD = mix(dD, avgD, aa); fE = mix(dE, avgE, aa);
-    fR = mix(dR, mix(wallR, 0.25, cover), aa); fM = mix(dM, cover * 0.6, aa);
+    float avgR = reflective ? mix(wallR, 0.05 + ph2 * 0.06 * pv, cover) : mix(wallR, 0.25, cover);
+    float avgM = reflective ? cover * 0.9 : cover * 0.6;
+    // glass mirrors the city and sky at full strength (the scene's environment intensity is tuned
+    // for diffuse ambient light)
+    fSpec = 1.0 + (reflective ? 1.8 : 0.6) * uGlassRefl * mix(glassM, cover, aa);
+    fR = mix(dR, avgR, aa); fM = mix(dM, avgM, aa);
+    if (reflective && aa > 0.5) fNw = normalize(N + (Tf * (ph1 - 0.5) + Bf * (ph2 - 0.5)) * 0.03 * pv * cover);
     fR = mix(fR, fR * 0.45, uWet * (1.0 - win));
   } else if (part == 1.0) {
     vec2 ruv = planarUV(vWPos, N);
@@ -270,6 +286,26 @@ vec3 fNw = normalize(vWNorm); float fAO = 1.0;
       vec3 Br = abs(N.y) > 0.97 ? vec3(0.0, 0.0, 1.0) : normalize(cross(N, Tr));
       MAT_SAMPLE(mats.y, ruv, vWall, Tr, Br, fD, fR, fAO, true)
       fR = max(fR, 0.72); // roofs are rough (tar, gravel, worn concrete): no broad sun glints
+      float rw = uRoofWear;
+      if (N.y < 0.97) {
+        // pitched tile roofs: per-tile colour jitter, sun-bleached and dirty patches, less plastic
+        vec2 tid = floor(ruv / vec2(0.32, 0.42));
+        float tj = hash12(tid + seed);
+        fD *= mix(1.0, 0.82 + tj * 0.32, rw);
+        float patchN = fbm2(ruv * 0.35 + seed);
+        fD = mix(fD, fD * vec3(0.78, 0.8, 0.72), smoothstep(0.55, 0.8, patchN) * 0.55 * rw);   // grime and lichen
+        fD = mix(fD, mix(fD, vec3(dot(fD, vec3(0.333))), 0.5) * 1.12, smoothstep(0.6, 0.85, 1.0 - patchN) * 0.4 * rw); // bleached
+        fD = mix(vec3(dot(fD, vec3(0.299, 0.587, 0.114))), fD, 1.0 - 0.18 * rw); // tone down saturation
+      } else {
+        // flat roofs: tar patches, membrane seams and dried puddle stains
+        float tar = smoothstep(0.58, 0.66, fbm2(vWPos.xz * 0.18 + seed));
+        fD = mix(fD, fD * 0.55, tar * 0.7 * rw);
+        float seam = 1.0 - smoothstep(0.0, 0.03, abs(fract(vWPos.x * 0.95 + seed * 0.1) - 0.5) - 0.47);
+        fD *= 1.0 - seam * 0.12 * rw * matNear;
+        float pud = fbm2(vWPos.xz * 0.5 + 9.0);
+        fD = mix(fD, fD * 1.18 + 0.02, smoothstep(0.62, 0.64, pud) * (1.0 - smoothstep(0.66, 0.7, pud)) * 0.6 * rw);
+        fR = mix(fR, 0.5, tar * rw * 0.5);
+      }
     } else {
       float tile = step(0.94, fract(vWPos.x * 0.5)) + step(0.94, fract(vWPos.z * 0.5));
       fD *= 1.0 - tile * 0.06;
@@ -291,8 +327,16 @@ vec3 fNw = normalize(vWNorm); float fAO = 1.0;
   } else if (part == 4.0) {
     fD = vWall * 0.6; fM = 0.8; fR = 0.08;
   } else if (part == 7.0) {
-    float n = fbm2(vWPos.xz * 0.8);
-    fD = mix(vec3(0.12, 0.28, 0.08), vec3(0.32, 0.48, 0.16), n); fR = 0.9;
+    // planting: leafy greens; a bright wall colour (r > 0.5) blooms through as flowers
+    // (bougainvillea, hibiscus) in clusters
+    float n = fbm2(vWPos.xz * 0.8 + vWPos.y * 0.9);
+    float leaf = vnoise(vWPos.xz * 6.0 + vWPos.y * 5.0);
+    fD = mix(vec3(0.10, 0.24, 0.07), vec3(0.30, 0.45, 0.15), n) * (0.8 + leaf * 0.35); fR = 0.9;
+    if (vWall.r > 0.5) {
+      float bloom = smoothstep(0.45, 0.62, vnoise(vWPos.xz * 3.1 + vWPos.y * 2.7 + 5.0) * 0.6 + leaf * 0.5);
+      fD = mix(fD, vWall * (0.75 + leaf * 0.35), bloom * 0.9);
+    }
+    fNw = normalize(fNw + vec3(leaf - 0.5, 0.0, vnoise(vWPos.zx * 6.0) - 0.5) * 0.6);
   } else if (part == 8.0) {
     fD = vWall * (0.85 + vnoise(vWPos.xz * 3.0 + vWPos.y) * 0.15); fM = 0.55; fR = 0.45;
     if (mats.x < 254.5) {
@@ -342,9 +386,9 @@ export function createFacadeMaterial() {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = fR;')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = fM;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(fNw, 0.0)).xyz);')
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= fAO; reflectedLight.indirectSpecular *= mix(1.0, fAO, 0.6);')
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= fAO; reflectedLight.indirectSpecular *= mix(1.0, fAO, 0.6) * fSpec;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = fE;');
   };
-  m.customProgramCacheKey = () => 'facade-v6';
+  m.customProgramCacheKey = () => 'facade-v9';
   return m;
 }

@@ -95,6 +95,28 @@ export function houseYard(gb, b, col) {
     }
   }
 
+  // foundation planting along the front: shrubs, and flowering bushes on many houses
+  {
+    const fl = h01(b.seed, 43), flower = fl < 0.3 ? [0.86, 0.12, 0.55] : fl < 0.48 ? [0.92, 0.16, 0.14] : fl < 0.58 ? [0.98, 0.72, 0.2] : null;
+    const along = F.along, gaps = [[F.doorU - 1.3, F.doorU + 1.3]];
+    if (drive) gaps.push([F.garageU - 2.1, F.garageU + 2.1]);
+    for (let u = -along / 2 + 0.7; u < along / 2 - 0.5; u += 1.15) {
+      if (gaps.some(([g0, g1]) => u > g0 && u < g1)) continue;
+      const k = Math.floor(u * 7);
+      const r = 0.45 + h01(b.seed, 50 + k) * 0.3, hgt = 0.6 + h01(b.seed, 70 + k) * 0.5;
+      const bloom = flower && h01(b.seed, 90 + k) < 0.75;
+      gb.setParams({ wall: bloom ? flower : [0.2, 0.38, 0.16], mat: NOMAT });
+      const [x, z] = at(u, 0.75);
+      shrub(gb, x, y0, z, r, hgt, r * 0.9);
+    }
+    // a pair of bushes at the street corners of the lot
+    if (sb > 4) for (const uu of [u0 + 0.8, u1 - 0.8]) {
+      gb.setParams({ wall: flower && h01(b.seed, 44) < 0.5 ? flower : [0.2, 0.38, 0.16], mat: NOMAT });
+      const [x, z] = at(uu, sb - 1.2);
+      shrub(gb, x, y0, z, 0.8, 1.1, 0.8);
+    }
+  }
+
   // mailbox by the drive (or the walk)
   const mu = drive ? F.garageU + 2.4 : F.doorU + 1.4;
   gb.setParams({ wall: [0.3, 0.26, 0.22], mat: NOMAT });
@@ -134,7 +156,7 @@ export function poolCage(gb, x, y, z, w, d) {
 }
 
 // thin straight bar between two 3D points (square section t), four faces
-function rod(gb, a, c, t) {
+export function rod(gb, a, c, t) {
   const dx = c[0] - a[0], dy = c[1] - a[1], dz = c[2] - a[2], L = Math.hypot(dx, dy, dz) || 1;
   const d = [dx / L, dy / L, dz / L];
   let p = [-d[2], 0, d[0]]; const pl = Math.hypot(p[0], p[2]);
@@ -146,5 +168,25 @@ function rod(gb, a, c, t) {
     // the two section corners on this side
     const c1 = s1 ? off(s1, 1) : off(1, s2), c2 = s1 ? off(s1, -1) : off(-1, s2);
     gb.quad(add(a, c1), add(c, c1), add(c, c2), add(a, c2), n, [0, 0, L, 0, L, t, 0, t], PART.metal);
+  }
+}
+
+// low-poly rounded shrub (a squashed dome, 8 x 4 facets) in the planting part
+export function shrub(gb, x, y, z, rx, h, rz) {
+  const SEG = 8, RING = 4, pts = [];
+  for (let j = 0; j <= RING; j++) {
+    const t = j / RING, ry = Math.sin(t * Math.PI / 2), rr = Math.cos(t * Math.PI / 2) * (j === 0 ? 0.85 : 1);
+    const row = [];
+    for (let i = 0; i < SEG; i++) {
+      const a = (i / SEG) * Math.PI * 2 + j * 0.4, wob = 1 + Math.sin(a * 3 + x) * 0.08;
+      row.push([x + Math.cos(a) * rx * rr * wob, y + ry * h - (j === 0 ? 0.05 : 0), z + Math.sin(a) * rz * rr * wob]);
+    }
+    pts.push(row);
+  }
+  for (let j = 0; j < RING; j++) for (let i = 0; i < SEG; i++) {
+    const a = pts[j][i], b = pts[j][(i + 1) % SEG], c = pts[j + 1][(i + 1) % SEG], d = pts[j + 1][i];
+    const mx = (a[0] + b[0] + c[0] + d[0]) / 4 - x, my = ((a[1] + b[1] + c[1] + d[1]) / 4 - y) / Math.max(h, 0.1), mz = (a[2] + b[2] + c[2] + d[2]) / 4 - z;
+    const L = Math.hypot(mx / rx, my, mz / rz) || 1;
+    gb.quad(a, b, c, d, [mx / rx / L, my / L, mz / rz / L], [0, 0, 1, 0, 1, 1, 0, 1], PART.planter);
   }
 }

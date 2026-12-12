@@ -36,6 +36,10 @@ export const M = {
   uNormalStr: { value: 1.0 },    // normal map strength
   uReveal: { value: 1.0 },       // window recess depth multiplier
   uWeathering: { value: 1.0 },   // streaks / dirt amount
+  uGlassVar: { value: 1.0 },     // per-panel glass tint / polish / warp
+  uRoofWear: { value: 1.0 },
+  uGlassRefl: { value: 1.0 },
+  uRoadWear: { value: 1.0 },     // road patches, manholes, gutter grime, chipped paint    // extra environment reflection on curtain glass     // roof tile jitter, grime, tar patches
   uMatFar: { value: 900 },       // distance where materials have faded to their average
   uTileMul: { value: 1.0 },      // texture tiling multiplier
 };

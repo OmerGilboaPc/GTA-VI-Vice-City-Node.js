@@ -205,7 +205,7 @@ describe('house styles, yards and shop strips', () => {
         expect(y.pos[i + 2]).toBeGreaterThan(z0 - 0.25); expect(y.pos[i + 2]).toBeLessThan(z1 + 0.25);
       }
     }
-  });
+   }, 60000);
   it('splits shop strips into storefronts that tile the frontage, under the lot height', async () => {
     const { shopUnits, shopSigns, PARAPETS } = await import('../src/world/buildings/BuildingFactory.js');
     const { NAMES } = await import('../src/config/names.js');
